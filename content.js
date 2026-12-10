@@ -303,6 +303,10 @@
     quarters: QUARTERS,
     quarter: null,
     assignments: [],
+    allAssignments: [],
+    allClasses: [],
+    headTeacher: false,
+    subjectClassId: null,
     cards: {},
     active: null,
     students: [],
@@ -1018,6 +1022,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <button class="nav-item ${state.view === "journal" ? "active" : ""}" data-act="view" data-view="journal">${ic("book", 16)} Журнал</button>
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
       <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
+      ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
       <div class="nav-label">Мои классы</div>
       <div id="class-list">
         ${list.length
@@ -1068,6 +1073,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "finals":
         content = renderFinalsView();
+        break;
+      case "classes":
+        content = renderClassesView();
+        break;
+      case "subjects":
+        content = renderSubjectsView();
         break;
       case "settings":
         content = renderSettingsView();
@@ -1141,6 +1152,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         api("/education/planning/time_activities"),
       ]);
       state.me = me;
+      state.headTeacher = (Array.isArray(me.roles) ? me.roles : []).includes("HEAD_TEACHERS");
       state.year = year;
       state.school = {
         id: me.school_id,
@@ -1177,32 +1189,56 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       });
 
       const list = [];
+      const all = [];
+      const classItems = new Map();
       classArr.forEach((c, idx) => {
+        const classLabel = `${c.level} ${c.label}`;
+        const cls = {
+          id: c.uuid,
+          label: classLabel,
+          level: c.level,
+          amount: c.amount_of_students || 0,
+          teacherId: c.teacher_id || null,
+          subjects: [],
+        };
+        classItems.set(c.uuid, cls);
         for (const s of subs[idx]) {
-          for (const t of s.templates || []) {
-            if (t.teacher?.id !== me.profile_id) continue;
-            list.push({
-              key: `${c.uuid}:${s.uuid}:${t.uuid}`,
+          const templates = Array.isArray(s.templates) ? s.templates : [];
+          for (const t of templates.length ? templates : [null]) {
+            const item = {
+              key: `${c.uuid}:${s.uuid}:${t?.uuid || "0"}`,
               classId: c.uuid,
-              classLabel: `${c.level} ${c.label}`,
+              classLabel,
               classLevel: c.level,
               className: c.label,
               subjectId: s.uuid,
               subjectName: s.school_subject?.summary || s.summary || "Предмет",
-              templateId: t.uuid,
-              groupId: t.study_group?.uuid || c.uuid,
-              groupName: t.study_group?.name || t.study_group?.summary || "",
-              hours: t.study_hours || null,
-            });
+              templateId: t?.uuid || null,
+              groupId: t?.study_group?.uuid || c.uuid,
+              groupName: t?.study_group?.name || t?.study_group?.summary || "",
+              hours: t?.study_hours || null,
+              teacherName: t?.teacher ? fullName(t.teacher) : "",
+            };
+            if (state.headTeacher) {
+              all.push(item);
+              cls.subjects.push(item);
+            }
+            if (t && t.teacher?.id === me.profile_id) list.push(item);
           }
         }
       });
       list.sort((a, b) => b.classLevel - a.classLevel || a.classLabel.localeCompare(b.classLabel, "ru") || a.subjectName.localeCompare(b.subjectName, "ru"));
+      all.sort((a, b) => b.classLevel - a.classLevel || a.classLabel.localeCompare(b.classLabel, "ru") || a.subjectName.localeCompare(b.subjectName, "ru") || (a.groupName || "").localeCompare(b.groupName || "", "ru"));
       state.assignments = list;
+      state.allAssignments = all;
+      state.allClasses = [...classItems.values()].sort((a, b) => a.level - b.level || a.label.localeCompare(b.label, "ru"));
+      for (const cls of state.allClasses) {
+        cls.subjects.sort((a, b) => a.subjectName.localeCompare(b.subjectName, "ru") || (a.groupName || "").localeCompare(b.groupName || "", "ru"));
+      }
       state.loading = false;
       state.booted = true;
       state.authError = false;
-      const remembered = list.find((x) => x.key === state.settings.lastAssignment);
+      const remembered = list.find((x) => x.key === state.settings.lastAssignment) || state.allAssignments.find((x) => x.key === state.settings.lastAssignment);
       state.active = state.active || remembered || list[0] || null;
       if (state.active && state.view === "dashboard") {
         loadCardSummaries();
@@ -1409,6 +1445,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>Выберите класс и предмет, чтобы открыть журнал</p>
         </div>
         <div class="head-actions">
+          ${state.headTeacher ? `<button class="btn" data-act="view" data-view="classes">${ic("users", 15)} Все классы (${state.allClasses.length})</button>` : ""}
           <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
         </div>
       </div>
@@ -1460,6 +1497,81 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function renderNoAssignments() {
     return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p></div>`;
+  }
+
+  function renderClassesView() {
+    const classes = state.allClasses;
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>Все классы</h2>
+          <p>${classes.length} ${plural(classes.length, "класс", "класса", "классов")} школы · доступ по роли завуча</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" data-act="view" data-view="dashboard">${ic("grid", 15)} Обзор</button>
+          <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
+        </div>
+      </div>
+      ${classes.length
+        ? `<div class="cards">${classes.map(classCard).join("")}</div>`
+        : `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Классы не найдены</h3><p class="muted" style="margin:0">Проверьте учебный год и права доступа.</p></div>`}
+    `;
+  }
+
+  function classCard(cls) {
+    const subjectCount = new Set(cls.subjects.map((x) => x.subjectId)).size;
+    return `
+      <button class="card" data-act="open-class" data-class="${esc(cls.id)}">
+        <span class="accent" style="opacity:.35"></span>
+        <div class="top">
+          <span class="cls">${esc(cls.label)}</span>
+          <span class="grow"></span>
+          <span class="pill">${cls.amount || "—"} уч.</span>
+        </div>
+        <div class="topic">${subjectCount} ${plural(subjectCount, "предмет", "предмета", "предметов")}</div>
+        <div class="bottom">
+          <span>${cls.teacherId ? "классный руководитель назначен" : "классный руководитель не указан"}</span>
+          <span class="go">Выбрать предмет →</span>
+        </div>
+      </button>`;
+  }
+
+  function renderSubjectsView() {
+    const cls = state.allClasses.find((x) => x.id === state.subjectClassId);
+    if (!cls) {
+      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Класс не выбран</h3><p class="muted" style="margin:0">Вернитесь к списку классов.</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="classes">Все классы</button></div></div>`;
+    }
+    const subjects = cls.subjects || [];
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <button class="btn sm" data-act="view" data-view="classes" style="margin-bottom:8px">${ic("chevron", 14)} Все классы</button>
+          <h2>${esc(cls.label)}</h2>
+          <p>${subjects.length} ${plural(subjects.length, "журнал", "журнала", "журналов")} · ${cls.amount || 0} ${plural(cls.amount || 0, "ученик", "ученика", "учеников")}. Режим завуча: проверяйте предмет и группу перед сохранением.</p>
+        </div>
+      </div>
+      ${subjects.length
+        ? `<div class="cards">${subjects.map(subjectCard).join("")}</div>`
+        : `<div class="empty"><div class="big">${ic("book", 42)}</div><h3 style="margin:0 0 4px">Нет предметов</h3><p class="muted" style="margin:0">Для этого класса не найдены учебные предметы.</p></div>`}
+    `;
+  }
+
+  function subjectCard(a) {
+    const meta = a.groupName ? `группа ${a.groupName}` : a.hours ? `${a.hours} ч/нед` : "весь класс";
+    return `
+      <button class="card" data-act="open-assignment" data-key="${esc(a.key)}">
+        <span class="accent" style="opacity:.35"></span>
+        <div class="top">
+          <span class="cls" style="font-size:15px">${esc(a.subjectName)}</span>
+          <span class="grow"></span>
+          <span class="pill">${esc(meta)}</span>
+        </div>
+        <div class="subj">${esc(a.teacherName || "Учитель не указан")}</div>
+        <div class="bottom">
+          <span>${esc(a.groupName ? "Группа" : "Весь класс")}</span>
+          <span class="go">Открыть журнал →</span>
+        </div>
+      </button>`;
   }
 
   /* ------------------------------------------------------------------ */
@@ -2111,13 +2223,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           toast("Сначала сохраните или отмените изменения", "err");
           break;
         }
-        const a = state.assignments.find((x) => x.key === el.dataset.key);
+        const a = state.assignments.find((x) => x.key === el.dataset.key) || state.allAssignments.find((x) => x.key === el.dataset.key);
         if (!a) break;
         state.view = "journal";
         state.search = "";
         loadAssignment(a);
         break;
       }
+      case "open-class":
+        state.subjectClassId = el.dataset.class;
+        setView("subjects");
+        break;
       case "refresh":
         if (hasUnsaved()) {
           toast("Сначала сохраните или отмените изменения", "err");
