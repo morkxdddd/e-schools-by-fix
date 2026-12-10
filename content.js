@@ -646,6 +646,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .savebar .cnt { font-weight: 700; font-size: 12.5px; }
 .savebar .grow { flex: 1; }
 .savebar .hint { color: var(--muted); font-size: 11.5px; }
+.mode-bar {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface2);
+  font-size: 12px;
+}
+.mode-bar.warn { color: var(--warning); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 30%, var(--line)); }
+.mode-bar.ok { color: var(--success); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, var(--line)); }
+.mode-bar .grow { flex: 1; }
+.mode-bar .txt { color: var(--text); opacity: .85; }
+.mode-bar b { font-weight: 700; }
+.mode-bar .btn { background: transparent; }
+.seg { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); }
+.seg button {
+  border: 0; border-radius: 7px; padding: 6px 11px; font-size: 11.5px; font-weight: 600;
+  background: transparent; color: var(--muted);
+}
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.seg button.live.on { color: var(--success); }
+.seg button.test.on { color: var(--warning); }
 
 /* Popover */
 .pop {
@@ -912,8 +931,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.open) boot();
   }
 
+  function eventTarget(e) {
+    return e?.composedPath?.()[0] || shadow?.activeElement || document.activeElement;
+  }
+
+  function isTypingTarget(e) {
+    const t = eventTarget(e);
+    if (!t || !t.tagName) return false;
+    const tag = t.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || !!t.isContentEditable;
+  }
+
   function onGlobalKey(e) {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "e" || e.key === "E" || e.key === "у" || e.key === "У")) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "e" || e.key === "E" || e.key === "у" || e.key === "У" || e.code === "KeyE")) {
       e.preventDefault();
       toggle();
       return;
@@ -930,7 +960,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else if (state.drawer) {
         closeDrawer();
         e.stopPropagation();
-      } else {
+      } else if (!isTypingTarget(e)) {
         toggle(false);
       }
       return;
@@ -967,7 +997,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </div>
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
-      <button class="chip-btn ${state.settings.dryRun ? "warn" : "ok"}" data-act="toggle-dry" title="Тестовый режим: изменения не отправляются на сервер">
+      <button class="chip-btn ${state.settings.dryRun ? "warn" : "ok"}" data-act="toggle-dry" aria-pressed="${state.settings.dryRun ? "false" : "true"}" title="${state.settings.dryRun ? "Тестовый режим: изменения не отправляются на сервер. Нажмите, чтобы включить боевой режим." : "Боевой режим: изменения сохраняются на сервере. Нажмите, чтобы вернуть тестовый режим."}">
         ${ic(state.settings.dryRun ? "alert" : "zap", 14)}
         ${state.settings.dryRun ? "Тестовый режим" : "Боевой режим"}
       </button>
@@ -1028,22 +1058,44 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       main.innerHTML = renderErrorView(state.error);
       return;
     }
+    let content;
     switch (state.view) {
       case "journal":
-        main.innerHTML = renderJournalView();
+        content = renderJournalView();
         break;
       case "plan":
-        main.innerHTML = renderPlanView();
+        content = renderPlanView();
         break;
       case "finals":
-        main.innerHTML = renderFinalsView();
+        content = renderFinalsView();
         break;
       case "settings":
-        main.innerHTML = renderSettingsView();
+        content = renderSettingsView();
         break;
       default:
-        main.innerHTML = renderDashboardView();
+        content = renderDashboardView();
     }
+    main.innerHTML = `${renderModeBar()}${content}`;
+  }
+
+  function renderModeBar() {
+    if (state.view === "settings") return "";
+    if (state.settings.dryRun) {
+      return `
+        <div class="mode-bar warn">
+          <b>Тестовый режим</b>
+          <span class="txt">Изменения видны в интерфейсе, но на сервер не отправляются.</span>
+          <span class="grow"></span>
+          <button class="btn sm" data-act="toggle-dry">Включить боевой режим</button>
+        </div>`;
+    }
+    return `
+      <div class="mode-bar ok">
+        <b>Боевой режим</b>
+        <span class="txt">После нажатия «Сохранить на сервер» изменения уйдут в электронный журнал.</span>
+        <span class="grow"></span>
+        <button class="btn sm" data-act="toggle-dry">Вернуть тестовый режим</button>
+      </div>`;
   }
 
   function setView(view) {
@@ -1560,7 +1612,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </select>
         <button class="btn primary sm" data-act="bulk-apply">Применить</button>
         <button class="btn sm" data-act="bulk-absent">${ic("check", 13)} Н</button>
-        <button class="btn sm" data-act="bulk-clear">Снять выбор</button>
+        <button class="btn sm" data-act="bulk-deselect">Снять выбор</button>
         <span class="grow"></span>
         <span class="hint">Shift — диапазон, Ctrl/Cmd — точечно</span>
       </div>`;
@@ -1576,7 +1628,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <span class="grow"></span>
         ${state.saving ? `<span class="hint">Сохраняем…</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
         <button class="btn" data-act="discard-${kind}">Отменить</button>
-        <button class="btn primary" data-act="save-${kind}" ${state.saving ? "disabled" : ""}>${ic("save", 14)} ${state.settings.dryRun ? "Проверить" : "Сохранить"}</button>
+        <button class="btn primary" data-act="save-${kind}" ${state.saving ? "disabled" : ""}>${ic("save", 14)} ${state.settings.dryRun ? "Проверить" : "Сохранить на сервер"}</button>
       </div>`;
   }
 
@@ -1876,11 +1928,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </div>
 
         <div class="panel">
-          <h3>Безопасность</h3>
-          <p class="sub">По умолчанию включён тестовый режим</p>
+          <h3>Режим сохранения</h3>
+          <p class="sub">По умолчанию включён тестовый режим. Переключение в боевой — только после подтверждения.</p>
           <div class="switch">
-            <div class="txt"><b>Тестовый режим</b><span>Показывать изменения, но не отправлять их на сервер</span></div>
-            <button class="toggle ${state.settings.dryRun ? "on" : ""}" data-act="set-setting" data-key="dryRun" aria-label="Тестовый режим"></button>
+            <div class="txt">
+              <b>Куда сохранять изменения</b>
+              <span>${state.settings.dryRun ? "Сейчас: предпросмотр, сервер не меняется" : "Сейчас: изменения уходят в электронный журнал"}</span>
+            </div>
+            <div class="seg" role="group" aria-label="Режим сохранения">
+              <button class="test ${state.settings.dryRun ? "on" : ""}" data-act="set-mode" data-mode="test" aria-pressed="${state.settings.dryRun ? "true" : "false"}">Тест</button>
+              <button class="live ${state.settings.dryRun ? "" : "on"}" data-act="set-mode" data-mode="live" aria-pressed="${state.settings.dryRun ? "false" : "true"}">Боевой</button>
+            </div>
           </div>
           <div class="switch">
             <div class="txt"><b>Подтверждать сохранение</b><span>Спрашивать перед отправкой пачки изменений</span></div>
@@ -2098,7 +2156,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         bulkApply("н");
         break;
       case "bulk-clear":
-        bulkApply("__clear");
+        state.sel.clear();
+        renderMain();
         break;
       case "bulk-deselect":
         state.sel.clear();
@@ -2148,6 +2207,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "discard-finals":
         state.finalChanges.clear();
         renderMain();
+        break;
+      case "set-mode":
+        requestDryRun(el.dataset.mode !== "live");
         break;
       case "set-setting": {
         const key = el.dataset.key;
@@ -2211,6 +2273,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!el) return;
     if (el.dataset.act === "search") {
       state.search = el.value;
+      state.sel.clear();
+      state.anchor = null;
+      state.focus = null;
       const q = el.value.trim().toLowerCase();
       $$(".jgrid tbody tr", shadow).forEach((tr) => {
         tr.style.display = !q || (tr.dataset.name || "").includes(q) ? "" : "none";
@@ -2223,28 +2288,29 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (app) app.dataset.theme = themeValue();
   }
 
-  function requestDryRun(next) {
-    if (!next) {
-      confirmDialog({
-        title: "Включить боевой режим?",
-        sub: "Изменения будут отправляться в электронный журнал сразу после нажатия «Сохранить». Проверьте, что вы понимаете, какие отметки и темы меняете.",
-        okLabel: "Включить боевой режим",
-        danger: true,
-      }).then((ok) => {
-        if (!ok) return;
-        writeSettings({ dryRun: false });
-        renderTopbar();
-        renderSidebar();
-        renderMain();
-        toast("Боевой режим включён", "ok");
-      });
+  function requestDryRun(nextDryRun) {
+    if (nextDryRun) {
+      writeSettings({ dryRun: true });
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+      toast("Тестовый режим включён: изменения не отправляются на сервер");
       return;
     }
-    writeSettings({ dryRun: true });
-    renderTopbar();
-    renderSidebar();
-    renderMain();
-    toast("Тестовый режим включён: изменения не отправляются");
+    const pending = state.changes.size + state.lessonChanges.size + state.finalChanges.size;
+    confirmDialog({
+      title: "Включить боевой режим?",
+      sub: `Изменения будут сохраняться в электронном журнале. Это реальные отметки, темы и итоговые: перед нажатием «Сохранить» проверьте класс, ученика и дату.${pending ? ` В черновике уже ${pending} ${plural(pending, "изменение", "изменения", "изменений")} — автоматически они не отправятся, но останутся в панели.` : ""}`,
+      okLabel: "Включить боевой режим",
+      danger: true,
+    }).then((ok) => {
+      if (!ok) return;
+      writeSettings({ dryRun: false });
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+      toast("Боевой режим включён: изменения будут сохраняться на сервере", "ok");
+    });
   }
 
   function onCellClick(el, e) {
@@ -2252,25 +2318,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const student = state.students.find((s) => s.id === el.dataset.s);
     if (!lesson || !student || !isActiveStudent(student)) return;
     const key = `${lesson.uuid}:${student.id}`;
-    const r = Number(el.dataset.r);
-    const c = Number(el.dataset.c);
     if (e.shiftKey && state.anchor) {
-      selectRange(state.anchor, { r, c });
-      state.focus = { r, c };
+      selectRange(state.anchor, { l: lesson.uuid, s: student.id });
+      state.focus = { l: lesson.uuid, s: student.id };
       renderMain();
       return;
     }
     if (e.ctrlKey || e.metaKey) {
       if (state.sel.has(key)) state.sel.delete(key);
       else state.sel.add(key);
-      state.anchor = { r, c, key };
-      state.focus = { r, c };
+      state.anchor = { l: lesson.uuid, s: student.id, key };
+      state.focus = { l: lesson.uuid, s: student.id };
       renderMain();
       return;
     }
     state.sel = new Set([key]);
-    state.anchor = { r, c, key };
-    state.focus = { r, c };
+    state.anchor = { l: lesson.uuid, s: student.id, key };
+    state.focus = { l: lesson.uuid, s: student.id };
     const rect = el.getBoundingClientRect();
     state.popover = {
       type: "mark",
@@ -2291,10 +2355,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function selectRange(a, b) {
     const students = visibleStudents();
     const lessons = state.lessons;
-    const r1 = Math.min(a.r, b.r);
-    const r2 = Math.max(a.r, b.r);
-    const c1 = Math.min(a.c, b.c);
-    const c2 = Math.max(a.c, b.c);
+    const ar = students.findIndex((s) => s.id === a.s);
+    const ac = lessons.findIndex((l) => l.uuid === a.l);
+    const br = students.findIndex((s) => s.id === b.s);
+    const bc = lessons.findIndex((l) => l.uuid === b.l);
+    if (ar < 0 || ac < 0 || br < 0 || bc < 0) return;
+    const r1 = Math.min(ar, br);
+    const r2 = Math.max(ar, br);
+    const c1 = Math.min(ac, bc);
+    const c2 = Math.max(ac, bc);
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
         if (students[r] && lessons[c]) state.sel.add(`${lessons[c].uuid}:${students[r].id}`);
@@ -2371,15 +2440,28 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderMain();
   }
 
-  function bulkApply(forced) {
+  async function bulkApply(forced) {
     const value = forced !== undefined ? forced : shadow.getElementById("bulk-mark")?.value;
     if (!value) return;
     const students = visibleStudents();
+    const targets = [];
     for (const key of state.sel) {
       const [lessonId, studentId] = key.split(":");
       const lesson = state.lessons.find((l) => l.uuid === lessonId);
       const student = students.find((s) => s.id === studentId) || state.students.find((s) => s.id === studentId);
-      if (!lesson || !student) continue;
+      if (lesson && student) targets.push({ lesson, student });
+    }
+    if (value === "__clear") {
+      const withMark = targets.filter(({ lesson, student }) => lesson.student_marks?.[student.id]?.mark).length;
+      const ok = await confirmDialog({
+        title: "Очистить отметки?",
+        sub: `Будет очищено ${targets.length} ${plural(targets.length, "ячейка", "ячейки", "ячеек")}${withMark ? `, из них с отметкой: ${withMark}` : ""}. Изменения попадут в черновик и сохранятся только после отдельного нажатия «${state.settings.dryRun ? "Проверить" : "Сохранить"}».`,
+        okLabel: "Очистить",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    for (const { lesson, student } of targets) {
       if (value === "__clear") {
         stageMark(lesson, student, "", { type: null, comment: "" });
       } else {
@@ -2399,27 +2481,33 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return Object.values(lesson.student_marks || {})
       .filter((m) => m && (m.mark || m.comment || m.type))
       .map((m) => ({
-        student: m.student_id,
+        student: m.student_id || m.student,
         comment: m.comment || "",
         mark: m.mark || null,
         kind: m.mark ? m.kind : null,
         type: m.type || null,
-        uuid: "",
+        uuid: m.uuid || "",
       }));
+  }
+
+  async function markVersion(ch) {
+    let version = ch.existing?.dt_update;
+    if (!version && ch.existing?.uuid) {
+      const detail = await loadLessonDetail(ch.lesson.uuid);
+      version = detail?.student_marks?.[ch.student.id]?.dt_update;
+    }
+    if (!version) {
+      throw new Error("Не удалось получить актуальную версию отметки. Обновите журнал и повторите.");
+    }
+    return version;
   }
 
   async function applyMarkChange(ch) {
     const base = `/education/journal/schools/${state.school.id}/lessons/${ch.lesson.uuid}/marks`;
-    let version = ch.existing?.dt_update;
-    if (ch.existing?.uuid && !version) {
-      try {
-        const detail = await loadLessonDetail(ch.lesson.uuid);
-        version = detail?.student_marks?.[ch.student.id]?.dt_update;
-      } catch {}
-    }
     if (ch.delete) {
       if (!ch.existing?.uuid) return { method: "DELETE", path: base, status: "skip" };
-      const path = `${base}/${ch.existing.uuid}/dt_update/${version || Date.now()}`;
+      const version = await markVersion(ch);
+      const path = `${base}/${ch.existing.uuid}/dt_update/${version}`;
       await api(path, { method: "DELETE" });
       return { method: "DELETE", path, status: 200 };
     }
@@ -2432,7 +2520,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       type: ch.type || null,
     };
     if (ch.existing?.uuid) {
-      const path = `${base}/${ch.existing.uuid}/dt_update/${version || Date.now()}`;
+      const version = await markVersion(ch);
+      const path = `${base}/${ch.existing.uuid}/dt_update/${version}`;
       await api(path, { method: "PUT", body });
       return { method: "PUT", path, body, status: 200 };
     }
@@ -2463,9 +2552,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const entries = [...state.changes.entries()];
     if (state.settings.confirmSave) {
       const ok = await confirmDialog({
-        title: "Сохранить изменения?",
-        sub: `${entries.length} ${plural(entries.length, "изменение", "изменения", "изменений")} в журнале ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}.${state.settings.dryRun ? " Включён тестовый режим: на сервер ничего не уйдёт." : ""}`,
-        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить",
+        title: state.settings.dryRun ? "Проверить изменения?" : "Сохранить на сервере?",
+        sub: `${entries.length} ${plural(entries.length, "изменение", "изменения", "изменений")} в журнале ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. ${state.settings.dryRun ? "Тестовый режим: на сервер ничего не уйдёт." : "Боевой режим: изменения будут отправлены в электронный журнал."}`,
+        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить на сервер",
+        danger: !state.settings.dryRun,
       });
       if (!ok) return;
     }
@@ -2473,7 +2563,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderSidebar();
     renderMain();
     let done = 0;
-    let fail = null;
+    let failed = 0;
+    let lastErr = null;
     for (const [key, ch] of entries) {
       try {
         if (state.settings.dryRun) {
@@ -2487,31 +2578,41 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         state.changes.delete(key);
         done++;
       } catch (err) {
-        fail = { ch, err };
+        failed++;
+        lastErr = err;
         await audit({ method: "POST", path: `/marks/${ch.lesson.uuid}`, body: { mark: ch.mark }, dryRun: state.settings.dryRun, error: err.message });
-        break;
+        if (err?.name === "AuthError") {
+          state.authError = true;
+          break;
+        }
       }
     }
     state.saving = false;
-    if (!fail) {
+    if (!state.settings.dryRun) {
       state.sel.clear();
       await reloadJournal();
+    } else if (!failed) {
+      state.sel.clear();
     }
     renderSidebar();
     renderMain();
-    if (fail) {
-      if (fail.err?.name === "AuthError") {
-        state.authError = true;
+    if (failed) {
+      if (state.authError) {
         renderTopbar();
         renderSidebar();
         renderMain();
       }
-      toast(`Не удалось сохранить: ${fail.err.message}`, "err");
+      toast(
+        state.authError
+          ? `Сессия истекла. Сохранено: ${done}, не отправлено: ${failed}. Войдите заново и проверьте черновик.`
+          : `Сохранено: ${done}, ошибок: ${failed}. ${lastErr?.message || ""}`,
+        "err"
+      );
     } else {
       toast(
         state.settings.dryRun
           ? `Тестовый режим: ${done} ${plural(done, "изменение", "изменения", "изменений")} не отправлено`
-          : `Сохранено: ${done}`,
+          : `Сохранено на сервере: ${done}`,
         state.settings.dryRun ? "" : "ok"
       );
     }
@@ -2531,16 +2632,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const entries = [...state.lessonChanges.entries()];
     if (state.settings.confirmSave) {
       const ok = await confirmDialog({
-        title: "Сохранить план уроков?",
-        sub: `${entries.length} ${plural(entries.length, "урок", "урока", "уроков")} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}.${state.settings.dryRun ? " Включён тестовый режим: на сервер ничего не уйдёт." : ""}`,
-        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить",
+        title: state.settings.dryRun ? "Проверить план уроков?" : "Сохранить план на сервере?",
+        sub: `${entries.length} ${plural(entries.length, "урок", "урока", "уроков")} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. ${state.settings.dryRun ? "Тестовый режим: на сервер ничего не уйдёт." : "Боевой режим: темы и домашние задания будут отправлены в журнал."}`,
+        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить на сервер",
+        danger: !state.settings.dryRun,
       });
       if (!ok) return;
     }
     state.saving = true;
     renderMain();
     let done = 0;
-    let fail = null;
+    let failed = 0;
+    let lastErr = null;
     for (const [lessonId, fields] of entries) {
       const lesson = state.planLessons.find((l) => l.uuid === lessonId);
       try {
@@ -2570,24 +2673,37 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         state.lessonChanges.delete(lessonId);
         done++;
       } catch (err) {
-        fail = { lessonId, err };
+        failed++;
+        lastErr = err;
         await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, error: err.message, dryRun: state.settings.dryRun });
-        break;
+        if (err?.name === "AuthError") {
+          state.authError = true;
+          break;
+        }
       }
     }
     state.saving = false;
-    if (!fail) await reloadJournal();
+    if (!state.settings.dryRun) await reloadJournal();
     renderMain();
-    if (fail) {
-      if (fail.err?.name === "AuthError") {
-        state.authError = true;
+    if (failed) {
+      if (state.authError) {
         renderTopbar();
         renderSidebar();
         renderMain();
       }
-      toast(`Не удалось сохранить урок: ${fail.err.message}`, "err");
+      toast(
+        state.authError
+          ? `Сессия истекла. Сохранено: ${done}, не отправлено: ${failed}. Войдите заново и проверьте черновик.`
+          : `Сохранено: ${done}, ошибок: ${failed}. ${lastErr?.message || ""}`,
+        "err"
+      );
     } else {
-      toast(state.settings.dryRun ? `Тестовый режим: ${done} ${plural(done, "урок", "урока", "уроков")} не отправлено` : `Сохранено уроков: ${done}`, state.settings.dryRun ? "" : "ok");
+      toast(
+        state.settings.dryRun
+          ? `Тестовый режим: ${done} ${plural(done, "урок", "урока", "уроков")} не отправлено`
+          : `Сохранено на сервере: ${done} ${plural(done, "урок", "урока", "уроков")}`,
+        state.settings.dryRun ? "" : "ok"
+      );
     }
   }
 
@@ -2600,7 +2716,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       topic: shadow.getElementById("dr-topic")?.value ?? "",
       homework: shadow.getElementById("dr-homework")?.value ?? "",
       homework_target_id: shadow.getElementById("dr-target")?.value || null,
-      number: Number(shadow.getElementById("dr-number")?.value) || l.number,      type: shadow.getElementById("dr-type")?.value || null,
+      number: Number(shadow.getElementById("dr-number")?.value) || l.number,
+      type: shadow.getElementById("dr-type")?.value || null,
       comment: shadow.getElementById("dr-comment")?.value ?? "",
       message: shadow.getElementById("dr-message")?.value ?? "",
     };
@@ -2708,16 +2825,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const periods = [...new Set([...state.finalChanges.keys()].map((k) => k.split(":")[1]))];
     if (state.settings.confirmSave) {
       const ok = await confirmDialog({
-        title: "Сохранить итоговые?",
-        sub: `Периоды: ${periods.map(periodLabel).join(", ")}.${state.settings.dryRun ? " Включён тестовый режим." : ""}`,
-        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить",
+        title: state.settings.dryRun ? "Проверить итоговые?" : "Сохранить итоговые на сервере?",
+        sub: `Периоды: ${periods.map(periodLabel).join(", ")}. ${state.settings.dryRun ? "Тестовый режим: на сервер ничего не уйдёт." : "Боевой режим: итоговые будут отправлены в журнал."}`,
+        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить на сервер",
+        danger: !state.settings.dryRun,
       });
       if (!ok) return;
     }
     state.saving = true;
     renderMain();
     let done = 0;
-    let fail = null;
+    let failed = 0;
+    let lastErr = null;
     for (const period of periods) {
       try {
         const items = state.students.filter(isActiveStudent).map((s) => {
@@ -2754,23 +2873,36 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         }
         done++;
       } catch (err) {
-        fail = err;
-        break;
+        failed++;
+        lastErr = err;
+        if (err?.name === "AuthError") {
+          state.authError = true;
+          break;
+        }
       }
     }
     state.saving = false;
-    if (!fail) await reloadJournal();
+    if (!state.settings.dryRun) await reloadJournal();
     renderMain();
-    if (fail) {
-      if (fail.name === "AuthError") {
-        state.authError = true;
+    if (failed) {
+      if (state.authError) {
         renderTopbar();
         renderSidebar();
         renderMain();
       }
-      toast(`Не удалось сохранить итоговые: ${fail.message}`, "err");
+      toast(
+        state.authError
+          ? `Сессия истекла. Сохранено: ${done}, не отправлено: ${failed}. Войдите заново и проверьте черновик.`
+          : `Сохранено: ${done}, ошибок: ${failed}. ${lastErr?.message || ""}`,
+        "err"
+      );
     } else {
-      toast(state.settings.dryRun ? `Тестовый режим: ${done} ${plural(done, "период", "периода", "периодов")} не отправлено` : `Итоговые сохранены: ${done}`, state.settings.dryRun ? "" : "ok");
+      toast(
+        state.settings.dryRun
+          ? `Тестовый режим: ${done} ${plural(done, "период", "периода", "периодов")} не отправлено`
+          : `Итоговые сохранены на сервере: ${done}`,
+        state.settings.dryRun ? "" : "ok"
+      );
     }
   }
 
@@ -2832,17 +2964,26 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function onGridKey(e) {
     if (!state.open || state.view !== "journal" || state.popover || state.modal || state.drawer) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const tag = (document.activeElement?.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select" || document.activeElement?.isContentEditable) return;
+    if (isTypingTarget(e)) return;
     const students = visibleStudents();
     const lessons = state.lessons;
-    if (!state.focus || !students[state.focus.r] || !lessons[state.focus.c]) return;
-    const lesson = lessons[state.focus.c];
-    const student = students[state.focus.r];
+    const r = students.findIndex((s) => s.id === state.focus?.s);
+    const c = lessons.findIndex((l) => l.uuid === state.focus?.l);
+    if (r < 0 || c < 0) return;
+    const lesson = lessons[c];
+    const student = students[r];
     if (!isActiveStudent(student)) return;
+    const isMarkKey = /^[0-9]$/.test(e.key) || e.key === "н" || e.key === "Н" || e.key === "n" || e.key === "N";
+    if (isMarkKey && e.repeat) return;
     if (/^[1-9]$/.test(e.key)) {
       e.preventDefault();
       stageMark(lesson, student, e.key);
+      renderMain();
+      return;
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      stageMark(lesson, student, "10");
       renderMain();
       return;
     }
@@ -2868,13 +3009,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (moves[e.key]) {
       e.preventDefault();
       const [dr, dc] = moves[e.key];
-      state.focus = {
-        r: Math.max(0, Math.min(students.length - 1, state.focus.r + dr)),
-        c: Math.max(0, Math.min(lessons.length - 1, state.focus.c + dc)),
-      };
-      state.sel = new Set([`${lessons[state.focus.c].uuid}:${students[state.focus.r].id}`]);
+      const nr = Math.max(0, Math.min(students.length - 1, r + dr));
+      const nc = Math.max(0, Math.min(lessons.length - 1, c + dc));
+      state.focus = { l: lessons[nc].uuid, s: students[nr].id };
+      state.sel = new Set([`${lessons[nc].uuid}:${students[nr].id}`]);
       renderMain();
-      const el = shadow.querySelector(`.cell[data-l="${lessons[state.focus.c].uuid}"][data-s="${students[state.focus.r].id}"]`);
+      const el = shadow.querySelector(`.cell[data-l="${lessons[nc].uuid}"][data-s="${students[nr].id}"]`);
       el?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
