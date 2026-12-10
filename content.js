@@ -1,0 +1,2895 @@
+/* ============================================================================
+   Электронная школа+ — быстрый журнал для учителя
+   Расширение Chrome (MV3). Работает поверх staff.e-schools.by в Shadow DOM.
+   Ничего не отправляет на сторонние серверы. Пароль не хранит.
+   ========================================================================== */
+(() => {
+  "use strict";
+
+  if (window.__ES_PLUS_MOUNTED__) return;
+  window.__ES_PLUS_MOUNTED__ = true;
+
+  /* ------------------------------------------------------------------ */
+  /* Константы                                                          */
+  /* ------------------------------------------------------------------ */
+
+  const API = "/api/v1";
+  const STORE = "es-plus.v1";
+  const SETTINGS_KEY = "esplus.settings";
+  const AUDIT_KEY = "esplus.audit";
+
+  const QUARTERS = [
+    { id: "FIRST_QUARTER", label: "1 четверть" },
+    { id: "SECOND_QUARTER", label: "2 четверть" },
+    { id: "THIRD_QUARTER", label: "3 четверть" },
+    { id: "FOURTH_QUARTER", label: "4 четверть" },
+  ];
+
+  const PERIODS = [
+    ...QUARTERS,
+    { id: "YEAR", label: "Годовая" },
+  ];
+
+  const LESSON_TYPES = {
+    INDEPENDENT_WORK: "Самостоятельная работа",
+    PRACTICAL_WORK: "Практическая работа",
+    LABORATORY_WORK: "Лабораторная работа",
+    TEST: "Контрольная работа",
+    EXCURSION: "Экскурсия",
+  };
+
+  const MARK_TYPES = {
+    CLASSWORK: "Работа на уроке",
+    HOMEWORK: "Домашнее задание",
+    PRACTICAL_WORK: "Практическая работа",
+    LABORATORY_WORK: "Лабораторная работа",
+    CREATIVE_WORK: "Творческая работа",
+    SUMMARY: "Изложение",
+    DICTATION: "Диктант",
+    TEST: "Контрольная работа",
+    INDEPENDENT_WORK: "Самостоятельная работа",
+    ESSAY: "Сочинение",
+    KNOWLEDGE_CONTROL: "Контроль знаний",
+    BY_HEART: "Наизусть",
+    TRANSLATION: "Перевод",
+  };
+
+  const SYMBOL_KINDS = {
+    "н": "ABSENT",
+    "зач.": "PASS",
+    "незач.": "PASS",
+    "освоб.": "EXEMPT",
+    "осв.": "MASTERED",
+    "не осв.": "MASTERED",
+    "н/а": "NOT_TAKEN",
+  };
+
+  const NUMERIC = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+  const SYMBOLS = ["н", "зач.", "незач.", "освоб.", "осв.", "не осв."];
+
+  const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+  const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+  const MONTHS_FULL = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+
+  const DEFAULTS = {
+    dryRun: true,
+    confirmSave: true,
+    theme: "auto",
+    lastAssignment: null,
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Утилиты                                                            */
+  /* ------------------------------------------------------------------ */
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const esc = (v) =>
+    String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const uid = () => Math.random().toString(36).slice(2, 10);
+
+  function fmtDate(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+  }
+
+  function fmtDay(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+
+  function fmtMonth(ts) {
+    const d = new Date(ts);
+    return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  }
+
+  function weekday(ts) {
+    return WEEKDAYS[new Date(ts).getDay()];
+  }
+
+  function todayLabel() {
+    const d = new Date();
+    return `${d.getDate()} ${MONTHS_FULL[d.getMonth()]}, ${weekday(d.getTime())}`;
+  }
+
+  function fullName(s) {
+    return [s.surname, s.name, s.patronymic].filter(Boolean).join(" ");
+  }
+
+  function shortName(s) {
+    return [s.surname, s.name].filter(Boolean).join(" ");
+  }
+
+  function nameInitials(s) {
+    return `${s.surname || ""} ${(s.name || "").slice(0, 1)}.${(s.patronymic || "").slice(0, 1)}.`.trim();
+  }
+
+  function lessonNumberLabel(n) {
+    if (!n) return "—";
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    let suffix = "ый";
+    if (mod10 === 2 && mod100 !== 12) suffix = "ой";
+    if (mod10 === 3 && mod100 !== 13) suffix = "ий";
+    return `${n}-${suffix}`;
+  }
+
+  function kindForMark(mark) {
+    if (!mark) return null;
+    if (SYMBOL_KINDS[mark]) return SYMBOL_KINDS[mark];
+    if (mark.includes("/")) return "DOUBLE";
+    return "SINGLE";
+  }
+
+  function toneForMark(mark) {
+    if (!mark) return "empty";
+    if (mark === "н" || mark === "н/а") return "abs";
+    if (SYMBOL_KINDS[mark]) return "symbol";
+    const n = parseFloat(mark);
+    if (Number.isNaN(n)) return "symbol";
+    if (n >= 9) return "great";
+    if (n >= 7) return "good";
+    if (n >= 5) return "mid";
+    return "low";
+  }
+
+  function avgOf(marks) {
+    let sum = 0;
+    let count = 0;
+    for (const m of marks) {
+      if (!m || !m.mark) continue;
+      if (m.kind === "DOUBLE") {
+        const [a, b] = m.mark.split("/");
+        sum += Number(a) + Number(b);
+        count += 2;
+      } else if (NUMERIC.includes(m.mark)) {
+        sum += Number(m.mark);
+        count += 1;
+      }
+    }
+    return count ? (sum / count).toFixed(2) : "";
+  }
+
+  function readSettings() {
+    try {
+      return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}) };
+    } catch {
+      return { ...DEFAULTS };
+    }
+  }
+
+  function writeSettings(patch) {
+    state.settings = { ...state.settings, ...patch };
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    } catch {}
+  }
+
+  function readSession() {
+    try {
+      const raw = localStorage.getItem("e-school-auth-staff");
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (!data || !data.authToken || !data.person) return null;
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  function token() {
+    const s = readSession();
+    return s ? s.authToken : null;
+  }
+
+  async function mapLimit(items, limit, fn) {
+    const out = new Array(items.length);
+    let i = 0;
+    async function worker() {
+      while (i < items.length) {
+        const idx = i++;
+        out[idx] = await fn(items[idx], idx);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* API                                                               */
+  /* ------------------------------------------------------------------ */
+
+  class AuthError extends Error {
+    constructor() {
+      super("Сессия не найдена или истекла");
+      this.name = "AuthError";
+    }
+  }
+
+  async function api(path, opts = {}) {
+    const t = token();
+    if (!t) throw new AuthError();
+    const method = opts.method || "GET";
+    const headers = { Authorization: t, Accept: "application/json" };
+    let body;
+    if (opts.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(opts.body);
+    }
+    const res = await fetch(API + path, { method, headers, body, cache: "no-store" });
+    if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) throw new AuthError();
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const j = JSON.parse(text);
+        msg = j.value || j.message || (Array.isArray(j.errors) && j.errors[0]?.message) || msg;
+      } catch {}
+      const err = new Error(msg);
+      err.status = res.status;
+      throw err;
+    }
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
+  async function audit(entry) {
+    state.audit.unshift({ ...entry, at: Date.now() });
+    state.audit = state.audit.slice(0, 300);
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        await chrome.storage.local.set({ [AUDIT_KEY]: state.audit });
+      }
+    } catch {}
+  }
+
+  async function loadAudit() {
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        const r = await chrome.storage.local.get(AUDIT_KEY);
+        if (Array.isArray(r?.[AUDIT_KEY])) state.audit = r[AUDIT_KEY];
+      }
+    } catch {}
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Состояние                                                          */
+  /* ------------------------------------------------------------------ */
+
+  const state = {
+    booted: false,
+    open: false,
+    loading: true,
+    error: null,
+    authError: false,
+    view: "dashboard",
+    settings: readSettings(),
+    me: null,
+    school: null,
+    year: null,
+    quarters: QUARTERS,
+    quarter: null,
+    assignments: [],
+    cards: {},
+    active: null,
+    students: [],
+    lessons: [],
+    planLessons: [],
+    focus: null,
+    finalMarks: {},
+    finalPeriod: "FIRST_QUARTER",
+    search: "",
+    changes: new Map(),
+    lessonChanges: new Map(),
+    finalChanges: new Map(),
+    saving: false,
+    saveProgress: null,
+    popover: null,
+    modal: null,
+    drawer: null,
+    toast: null,
+    audit: [],
+    loginPoll: null,
+    sel: new Set(),
+    anchor: null,
+    lastError: null,
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Иконки                                                             */
+  /* ------------------------------------------------------------------ */
+
+  const ICONS = {
+    spark: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+    book: '<path d="M4 4.5A2.5 2.5 0 016.5 2H20v18H6.5A2.5 2.5 0 004 22V4.5z"/><path d="M4 17.5A2.5 2.5 0 016.5 15H20"/>',
+    calendar: '<rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 9h18"/>',
+    award: '<circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.2-3.2"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+    moon: '<path d="M21 12.8A8.5 8.5 0 1111.2 3a6.8 6.8 0 009.8 9.8z"/>',
+    chevron: '<path d="M6 9l6 6 6-6"/>',
+    refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
+    save: '<path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+    download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    alert: '<path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/>',
+    users: '<circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 016-6h2a6 6 0 016 6v1"/><path d="M17 4.5a4 4 0 010 7M22 21v-1a6 6 0 00-4-5.7"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    arrowLeft: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+    logout: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    zap: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>',
+    file: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
+    wand: '<path d="M15 4V2M15 10V8M8 9H6M20 9h-2M17.5 6.5L19 5M13 6.5L11.5 5"/><path d="M3 21l9-9 2 2-9 9H3v-2z"/>',
+    filter: '<path d="M3 4h18l-7 8v7l-4 2v-9L3 4z"/>',
+  };
+
+  function ic(name, size = 18) {
+    const p = ICONS[name] || "";
+    return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* CSS                                                               */
+  /* ------------------------------------------------------------------ */
+
+  const CSS = `
+:host { display: block; }
+*, *::before, *::after { box-sizing: border-box; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+
+.esplus-host { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+.fab {
+  position: fixed; right: 22px; bottom: 22px; pointer-events: auto; z-index: 2147483001;
+  width: 54px; height: 54px; border-radius: 17px; border: 0;
+  background: linear-gradient(135deg, #5b4bff 0%, #8b5cf6 100%);
+  color: #fff; display: grid; place-items: center;
+  box-shadow: 0 10px 28px rgba(70, 55, 220, .38), 0 2px 6px rgba(20, 18, 60, .18);
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+.fab:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 34px rgba(70, 55, 220, .46); }
+.fab span { font-weight: 800; font-size: 16px; letter-spacing: -.5px; }
+.fab .fab-dot { position: absolute; top: 10px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: #34d399; border: 2px solid #6d5cff; display: none; }
+.fab.live .fab-dot { display: block; }
+
+.overlay {
+  position: fixed; inset: 0; pointer-events: auto; display: flex; z-index: 2147483000;
+  background: rgba(12, 14, 24, .42); backdrop-filter: blur(3px);
+  padding: 22px; animation: fadeIn .16s ease;
+}
+@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(10px) } to { opacity: 1; transform: none } }
+@keyframes shimmer { 0% { background-position: -400px 0 } 100% { background-position: 400px 0 } }
+
+.app {
+  --radius: 14px;
+  margin: auto; width: min(1480px, 100%); height: min(940px, 100%);
+  border-radius: 20px; overflow: hidden; display: grid;
+  grid-template-columns: 238px minmax(0, 1fr);
+  grid-template-rows: 62px minmax(0, 1fr);
+  background: var(--bg); color: var(--text);
+  box-shadow: 0 30px 80px rgba(8, 10, 24, .38), 0 2px 0 rgba(255,255,255,.06) inset;
+  border: 1px solid var(--line);
+  animation: slideUp .2s cubic-bezier(.2,.8,.3,1);
+  font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+
+/* Light theme */
+.app[data-theme="light"] {
+  --bg: #f6f7fb; --surface: #ffffff; --surface2: #f9fafc; --text: #161827; --muted: #6c7185;
+  --line: #e7e9f2; --line2: #eff1f7; --hover: #f3f4fa; --primary: #5b4bff; --primary2: #7c5cff;
+  --primary-soft: #eeecff; --primary-text: #4a3aeb; --success: #0f9d6b; --success-soft: #e6f7ef;
+  --warning: #c4790a; --warning-soft: #fff4e0; --danger: #d64545; --danger-soft: #fdecec;
+  --shadow: 0 1px 2px rgba(20, 24, 50, .04), 0 8px 24px rgba(20, 24, 50, .06);
+  --shadow-lg: 0 24px 60px rgba(20, 24, 50, .18);
+  --mark-great-bg: #e4f7ee; --mark-great-fg: #0b7a52;
+  --mark-good-bg: #e8efff; --mark-good-fg: #2957c9;
+  --mark-mid-bg: #fff3e2; --mark-mid-fg: #a86408;
+  --mark-low-bg: #fdeaea; --mark-low-fg: #b63b3b;
+  --mark-symbol-bg: #f0ecff; --mark-symbol-fg: #5d43cf;
+  --mark-abs-bg: #eef0f5; --mark-abs-fg: #656b7e;
+}
+/* Dark theme */
+.app[data-theme="dark"] {
+  --bg: #0f1118; --surface: #161923; --surface2: #1b1f2b; --text: #e9ebf3; --muted: #9aa1b5;
+  --line: #262b39; --line2: #202532; --hover: #1d2230; --primary: #8b7bff; --primary2: #a78bfa;
+  --primary-soft: #262347; --primary-text: #b7acff; --success: #34d399; --success-soft: #123227;
+  --warning: #fbbf24; --warning-soft: #33270f; --danger: #f87171; --danger-soft: #361a1d;
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.28);
+  --shadow-lg: 0 24px 60px rgba(0,0,0,.55);
+  --mark-great-bg: #12352a; --mark-great-fg: #4ade9b;
+  --mark-good-bg: #17284f; --mark-good-fg: #8fb4ff;
+  --mark-mid-bg: #3a2a0f; --mark-mid-fg: #f7c46c;
+  --mark-low-bg: #3b1a1e; --mark-low-fg: #fca5a5;
+  --mark-symbol-bg: #2a2350; --mark-symbol-fg: #c4b5fd;
+  --mark-abs-bg: #232838; --mark-abs-fg: #a7aebf;
+}
+
+/* Topbar */
+.topbar {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 14px;
+  padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--line);
+  position: relative; z-index: 5;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 210px; }
+.brand .logo {
+  width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--primary), var(--primary2)); color: #fff;
+  font-weight: 800; font-size: 13px; letter-spacing: -.4px;
+  box-shadow: 0 5px 14px rgba(91, 75, 255, .3);
+}
+.brand b { font-size: 14px; letter-spacing: -.2px; }
+.brand small { display: block; color: var(--muted); font-size: 11px; margin-top: -1px; }
+.topbar .spacer { flex: 1; }
+.chip-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--surface2);
+  color: var(--text); font-size: 12.5px; font-weight: 550;
+}
+.chip-btn:hover { background: var(--hover); }
+.chip-btn.warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); background: var(--warning-soft); }
+.chip-btn.ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 30%, var(--line)); background: var(--success-soft); }
+.icon-btn {
+  width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px;
+  border: 1px solid transparent; background: transparent; color: var(--muted);
+}
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.user { display: flex; align-items: center; gap: 9px; padding-left: 12px; border-left: 1px solid var(--line); }
+.avatar {
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--primary-soft); color: var(--primary-text); font-weight: 700; font-size: 11.5px;
+}
+.user .meta b { display: block; font-size: 12.5px; line-height: 1.2; }
+.user .meta span { color: var(--muted); font-size: 10.5px; }
+
+/* Sidebar */
+.sidebar {
+  background: var(--surface); border-right: 1px solid var(--line);
+  padding: 14px 12px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto;
+  grid-row: 2; grid-column: 1;
+}
+.nav-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 12px 10px 6px; font-weight: 700; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px;
+  border: 0; border-radius: 10px; background: transparent; color: var(--muted);
+  font-size: 13px; font-weight: 550; text-align: left; position: relative;
+}
+.nav-item:hover { background: var(--hover); color: var(--text); }
+.nav-item.active { background: var(--primary-soft); color: var(--primary-text); font-weight: 650; }
+.nav-item.active::before {
+  content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--primary);
+}
+.nav-item .badge { margin-left: auto; font-size: 10.5px; background: var(--surface2); border: 1px solid var(--line); padding: 1px 6px; border-radius: 999px; }
+.class-mini {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 10px;
+  border: 0; background: transparent; color: var(--text); width: 100%; text-align: left; font-size: 12.5px;
+}
+.class-mini:hover { background: var(--hover); }
+.class-mini.active { background: var(--primary-soft); }
+.class-badge {
+  min-width: 34px; height: 28px; padding: 0 5px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--surface2); border: 1px solid var(--line); font-weight: 750; font-size: 11.5px; color: var(--primary-text);
+}
+.class-mini small { display: block; color: var(--muted); font-size: 10.5px; }
+.sidebar .foot { margin-top: auto; padding: 10px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.sidebar .foot b { color: var(--text); }
+
+/* Main */
+.main { grid-row: 2; grid-column: 2; overflow: auto; background: var(--bg); padding: 22px 24px 28px; position: relative; }
+.page-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+.page-head h2 { margin: 0; font-size: 21px; letter-spacing: -.4px; font-weight: 750; }
+.page-head p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+.page-head .grow { flex: 1; }
+.head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 13px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); font-weight: 600; font-size: 12.5px;
+  transition: background .12s ease, border-color .12s ease, transform .06s ease;
+}
+.btn:hover { background: var(--hover); }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: linear-gradient(135deg, var(--primary), var(--primary2)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(91, 75, 255, .24); }
+.btn.primary:hover { filter: brightness(1.04); }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); background: var(--danger-soft); }
+.btn.sm { height: 29px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn .ic { flex: none; }
+
+.inp {
+  height: 34px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); outline: none; font-size: 12.5px;
+}
+.inp:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
+textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1.45; }
+.select { height: 34px; padding: 0 28px 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 12.5px; appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236c7185' stroke-width='2'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat; background-position: right 9px center; }
+
+/* Cards */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 15px; box-shadow: var(--shadow); text-align: left; position: relative; overflow: hidden;
+  transition: transform .14s ease, box-shadow .14s ease, border-color .14s ease;
+}
+.card:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(20,24,50,.10); border-color: color-mix(in srgb, var(--primary) 28%, var(--line)); }
+.card .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.card .cls { font-size: 19px; font-weight: 800; letter-spacing: -.6px; color: var(--primary-text); }
+.card .subj { font-size: 12.5px; color: var(--muted); }
+.card .topic { font-size: 13px; font-weight: 600; line-height: 1.35; min-height: 35px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card .bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 11.5px; }
+.card .go { color: var(--primary); font-weight: 650; font-size: 12px; }
+.card .accent { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(var(--primary), var(--primary2)); }
+
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 13px 15px; }
+.stat b { display: block; font-size: 23px; letter-spacing: -.7px; line-height: 1.15; }
+.stat span { color: var(--muted); font-size: 11.5px; }
+.hero {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--primary) 12%, var(--surface)), var(--surface) 65%);
+  border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px; margin-bottom: 18px;
+  display: flex; align-items: center; gap: 18px; overflow: hidden; position: relative;
+}
+.hero h1 { margin: 0; font-size: 24px; letter-spacing: -.7px; }
+.hero p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+.hero .art { margin-left: auto; font-size: 42px; opacity: .9; }
+
+/* Grid */
+.grid-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.grid-toolbar .grow { flex: 1; }
+.legend { display: flex; gap: 10px; color: var(--muted); font-size: 11px; align-items: center; flex-wrap: wrap; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
+.grid-wrap {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  overflow: auto; max-height: calc(100vh - 300px); box-shadow: var(--shadow);
+}
+.jgrid { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.jgrid th, .jgrid td { border-bottom: 1px solid var(--line2); padding: 0; }
+.jgrid thead th {
+  position: sticky; top: 0; z-index: 3; background: var(--surface2);
+  font-size: 10.5px; color: var(--muted); font-weight: 650; text-align: center;
+  height: 44px; padding: 4px 5px; white-space: nowrap; border-bottom: 1px solid var(--line);
+}
+.jgrid thead th.lesson { min-width: 50px; }
+.jgrid thead th.lesson.weekend { color: var(--danger); }
+.jgrid thead th .d { font-size: 12px; color: var(--text); font-weight: 700; }
+.jgrid thead th .w { font-size: 9.5px; font-weight: 550; }
+.jgrid th.col-student, .jgrid td.col-student {
+  position: sticky; left: 0; z-index: 4; background: var(--surface);
+  min-width: 205px; max-width: 205px; text-align: left; padding: 0 12px;
+  box-shadow: 1px 0 0 var(--line);
+}
+.jgrid thead th.col-student { z-index: 6; background: var(--surface2); }
+.jgrid tbody tr:hover td { background: var(--hover); }
+.jgrid tbody tr:hover td.col-student { background: var(--hover); }
+.jgrid tbody tr.inactive td { opacity: .5; }
+.jgrid tbody tr.inactive .cell { pointer-events: none; }
+.jgrid td { text-align: center; height: 44px; }
+.stud-cell { display: flex; align-items: center; gap: 8px; }
+.stud-cell .nm { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stud-cell .idx { color: var(--muted); font-size: 10px; width: 15px; text-align: right; flex: none; }
+.stat-cell { font-size: 11.5px; color: var(--muted); min-width: 44px; }
+.stat-cell.avg { font-weight: 700; color: var(--text); }
+.cell {
+  width: 100%; height: 44px; border: 0; background: transparent; display: grid; place-items: center; padding: 0;
+  position: relative;
+}
+.cell:hover { background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.cell.sel { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent); }
+.chip {
+  min-width: 28px; height: 28px; padding: 0 6px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 750; font-size: 12.5px; letter-spacing: -.2px; border: 1px solid transparent;
+}
+.chip.great { background: var(--mark-great-bg); color: var(--mark-great-fg); }
+.chip.good { background: var(--mark-good-bg); color: var(--mark-good-fg); }
+.chip.mid { background: var(--mark-mid-bg); color: var(--mark-mid-fg); }
+.chip.low { background: var(--mark-low-bg); color: var(--mark-low-fg); }
+.chip.symbol { background: var(--mark-symbol-bg); color: var(--mark-symbol-fg); font-size: 10.5px; }
+.chip.abs { background: var(--mark-abs-bg); color: var(--mark-abs-fg); }
+.cell .plus { color: var(--muted); opacity: 0; transition: opacity .1s; font-size: 16px; font-weight: 500; }
+.cell:hover .plus { opacity: .65; }
+.cell.staged .chip { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary); }
+.cell.staged::after {
+  content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--primary);
+}
+.savebar {
+  position: sticky; bottom: 0; margin-top: 12px; display: flex; align-items: center; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px;
+  box-shadow: var(--shadow-lg); animation: slideUp .16s ease; z-index: 5;
+}
+.savebar .cnt { font-weight: 700; font-size: 12.5px; }
+.savebar .grow { flex: 1; }
+.savebar .hint { color: var(--muted); font-size: 11.5px; }
+
+/* Popover */
+.pop {
+  position: fixed; z-index: 40; width: 318px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--shadow-lg); padding: 13px;
+  animation: slideUp .12s ease;
+}
+.pop h4 { margin: 0; font-size: 13px; letter-spacing: -.2px; }
+.pop .sub { color: var(--muted); font-size: 11px; margin: 2px 0 10px; }
+.pop .mark-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.pop .mark-grid.sym { grid-template-columns: repeat(3, 1fr); margin-top: 6px; }
+.mk {
+  height: 38px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface2);
+  font-weight: 700; font-size: 13px; color: var(--text); display: grid; place-items: center;
+}
+.mk:hover { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); }
+.mk.sym { font-size: 11px; font-weight: 650; }
+.mk.danger { color: var(--danger); }
+.pop .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.pop .row label { font-size: 11px; color: var(--muted); width: 44px; flex: none; }
+.pop .row .inp, .pop .row .select { flex: 1; height: 31px; font-size: 11.5px; }
+.pop .foot { display: flex; gap: 8px; margin-top: 11px; }
+.pop .foot .btn { flex: 1; height: 32px; }
+
+/* Modal / drawer */
+.modal-back { position: fixed; inset: 0; z-index: 45; background: rgba(10, 12, 22, .5); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; }
+.modal {
+  width: min(600px, 94vw); max-height: 88vh; overflow: auto; background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow-lg); padding: 20px;
+  animation: slideUp .16s ease;
+}
+.modal h3 { margin: 0 0 4px; font-size: 17px; letter-spacing: -.3px; }
+.modal p.sub { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.modal .field { margin-top: 12px; }
+.modal .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+.modal .field .inp, .modal .field textarea { width: 100%; }
+
+.drawer-back { position: fixed; inset: 0; z-index: 42; background: rgba(10, 12, 22, .32); }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92vw); z-index: 43;
+  background: var(--surface); color: var(--text); border-left: 1px solid var(--line);
+  box-shadow: -20px 0 50px rgba(10, 12, 22, .18); display: flex; flex-direction: column;
+  animation: drawerIn .18s ease;
+}
+@keyframes drawerIn { from { transform: translateX(24px); opacity: .6 } to { transform: none; opacity: 1 } }
+.drawer header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+.drawer header h3 { margin: 0; font-size: 15px; letter-spacing: -.2px; }
+.drawer header .sub { color: var(--muted); font-size: 11px; }
+.drawer .body { padding: 16px 18px; overflow: auto; display: flex; flex-direction: column; gap: 13px; }
+.drawer .foot { margin-top: auto; padding: 14px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.drawer .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+.drawer .field .inp, .drawer .field textarea, .drawer .field .select { width: 100%; }
+.drawer textarea { min-height: 74px; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Table (plan / finals) */
+.tbl-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; box-shadow: var(--shadow); }
+.tbl { width: 100%; border-collapse: separate; border-spacing: 0; }
+.tbl th { position: sticky; top: 0; background: var(--surface2); z-index: 2; text-align: left; font-size: 10.5px; color: var(--muted); font-weight: 700; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tbl td { padding: 9px 12px; border-bottom: 1px solid var(--line2); vertical-align: top; font-size: 12.5px; }
+.tbl tbody tr:hover td { background: var(--hover); }
+.tbl .num { color: var(--muted); font-size: 11px; width: 34px; }
+.tbl .date { white-space: nowrap; font-weight: 600; }
+.tbl .topic { max-width: 420px; }
+.tbl .topic .t { font-weight: 550; }
+.tbl .topic .hw { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.tbl .edit-row { cursor: pointer; }
+.tbl .edit-row:hover .t { color: var(--primary-text); }
+.month-row td { background: var(--surface2); font-weight: 750; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 7px 12px !important; }
+.empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+.empty .big { font-size: 30px; margin-bottom: 6px; opacity: .7; }
+
+/* Login */
+.auth { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 420px; text-align: center; gap: 8px; }
+.auth .logo { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; font-weight: 800; font-size: 20px; color: #fff; background: linear-gradient(135deg, var(--primary), var(--primary2)); box-shadow: 0 14px 34px rgba(91,75,255,.3); margin-bottom: 8px; }
+.auth h2 { margin: 0; font-size: 22px; letter-spacing: -.5px; }
+.auth p { margin: 0; color: var(--muted); max-width: 420px; font-size: 12.5px; }
+.auth .actions { display: flex; gap: 8px; margin-top: 10px; }
+.auth .steps { display: grid; gap: 6px; text-align: left; margin-top: 14px; color: var(--muted); font-size: 12px; }
+.auth .steps b { color: var(--text); }
+
+/* Toast */
+.toasts { position: fixed; right: 22px; bottom: 86px; z-index: 60; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast {
+  pointer-events: auto; min-width: 240px; max-width: 380px; background: var(--text); color: var(--surface);
+  padding: 11px 14px; border-radius: 11px; font-size: 12.5px; box-shadow: var(--shadow-lg);
+  display: flex; gap: 9px; align-items: flex-start; animation: slideUp .16s ease;
+}
+.toast.err { background: var(--danger); color: #fff; }
+.toast.ok { background: #0f9d6b; color: #fff; }
+.toast .ic { flex: none; margin-top: 1px; }
+
+/* Skeleton */
+.skel { background: linear-gradient(90deg, var(--line2) 0%, var(--hover) 40%, var(--line2) 80%); background-size: 800px 100%; animation: shimmer 1.3s infinite linear; border-radius: 8px; }
+
+/* Misc */
+.muted { color: var(--muted); }
+.grow { flex: 1; }
+.hr { height: 1px; background: var(--line); margin: 16px 0; }
+.kbd { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; color: var(--muted); }
+.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+.panel h3 { margin: 0 0 3px; font-size: 13.5px; }
+.panel p.sub { margin: 0 0 12px; color: var(--muted); font-size: 11.5px; }
+.switch { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line2); }
+.switch:last-child { border-bottom: 0; }
+.switch .txt { flex: 1; }
+.switch .txt b { display: block; font-size: 12.5px; }
+.switch .txt span { color: var(--muted); font-size: 11px; }
+.toggle { width: 38px; height: 22px; border-radius: 999px; border: 0; background: var(--line); position: relative; transition: background .15s; flex: none; }
+.toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; }
+.toggle.on { background: var(--primary); }
+.toggle.on::after { transform: translateX(16px); }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 10.5px; color: var(--muted); }
+.pill.ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
+.pill.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; }
+.audit { font: 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 300px; overflow: auto; background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; padding: 9px; }
+.audit .e { padding: 3px 0; border-bottom: 1px dashed var(--line2); }
+.audit .e b { color: var(--primary-text); }
+.progress { height: 4px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+.progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary2)); transition: width .2s; }
+
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: 62px auto minmax(0, 1fr); }
+  .sidebar {
+    grid-row: 2; grid-column: 1; display: flex; flex-direction: row; align-items: center;
+    overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 7px 10px; gap: 4px;
+  }
+  .sidebar .nav-label, .sidebar .foot, .sidebar #class-list { display: none; }
+  .nav-item { width: auto; white-space: nowrap; padding: 7px 10px; }
+  .nav-item.active::before { display: none; }
+  .main { grid-row: 3; grid-column: 1; padding: 16px; }
+  .brand { min-width: 0; }
+  .brand small { display: none; }
+  .user .meta { display: none; }
+  .settings-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .overlay { padding: 0; }
+  .app { border-radius: 0; height: 100%; }
+  .topbar { padding: 0 10px; gap: 8px; }
+  .chip-btn { padding: 0 8px; font-size: 11px; }
+  .brand b { font-size: 12.5px; }
+  .brand .logo { width: 30px; height: 30px; font-size: 11px; }
+}
+`;
+
+  /* ------------------------------------------------------------------ */
+  /* Каркас                                                             */
+  /* ------------------------------------------------------------------ */
+
+  let shadow = null;
+  let host = null;
+  let mainEl = null;
+  let popLayer = null;
+  let modalLayer = null;
+  let toastLayer = null;
+
+  function themeValue() {
+    if (state.settings.theme === "auto") {
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    return state.settings.theme;
+  }
+
+  function mount() {
+    host = document.createElement("div");
+    host.className = "esplus-host";
+    host.style.cssText = "position:fixed;inset:0;z-index:2147483000;pointer-events:none;";
+    shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `
+      <style>${CSS}</style>
+      <button class="fab" id="fab" title="Электронная школа+ (Alt+E)" aria-label="Открыть Электронную школу+">
+        <span>ЭШ+</span><i class="fab-dot"></i>
+      </button>
+      <div id="shell"></div>
+    `;
+    document.documentElement.appendChild(host);
+
+    shadow.getElementById("fab").addEventListener("click", () => toggle(true));
+    mainEl = shadow;
+    renderShell();
+
+    document.addEventListener("keydown", onGlobalKey, true);
+    window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change", () => {
+      if (state.settings.theme === "auto") {
+        const app = shadow?.querySelector(".app");
+        if (app) app.dataset.theme = themeValue();
+      }
+    });
+
+    boot();
+  }
+
+  function renderShell() {
+    const shell = shadow.getElementById("shell");
+    const fab = shadow.getElementById("fab");
+    if (fab) fab.style.display = state.open ? "none" : "grid";
+    if (!state.open) {
+      shell.innerHTML = "";
+      document.body.style.overflow = state.prevOverflow || "";
+      return;
+    }
+    state.prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    shell.innerHTML = `
+      <div class="overlay" id="overlay">
+        <div class="app" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
+          <header class="topbar" id="topbar"></header>
+          <aside class="sidebar" id="sidebar"></aside>
+          <main class="main" id="main"></main>
+        </div>
+      </div>
+    `;
+    popLayer = null;
+    modalLayer = null;
+    toastLayer = null;
+    shadow.querySelector("#overlay").addEventListener("mousedown", (e) => {
+      if (e.target.id === "overlay") toggle(false);
+    });
+    renderTopbar();
+    renderSidebar();
+    renderMain();
+    renderLayers();
+  }
+
+  function renderLayers() {
+    if (!state.open) return;
+    const shell = shadow.getElementById("shell");
+    ["#pop-root", "#modal-root", "#toast-root"].forEach((s) => shell.querySelector(s)?.remove());
+
+    const pop = document.createElement("div");
+    pop.id = "pop-root";
+    const mod = document.createElement("div");
+    mod.id = "modal-root";
+    const toasts = document.createElement("div");
+    toasts.id = "toast-root";
+    toasts.className = "toasts";
+    shell.append(pop, mod, toasts);
+    popLayer = pop;
+    modalLayer = mod;
+    toastLayer = toasts;
+
+    renderPopover();
+    renderModal();
+    renderToasts();
+  }
+
+  function toggle(next) {
+    const nextOpen = next === undefined ? !state.open : !!next;
+    if (state.open === nextOpen) return;
+    state.open = nextOpen;
+    if (!state.open) {
+      state.popover = null;
+      state.modal = null;
+      state.drawer = null;
+      if (state.loginPoll) {
+        clearInterval(state.loginPoll);
+        state.loginPoll = null;
+      }
+    }
+    renderShell();
+    if (state.open) boot();
+  }
+
+  function onGlobalKey(e) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "e" || e.key === "E" || e.key === "у" || e.key === "У")) {
+      e.preventDefault();
+      toggle();
+      return;
+    }
+    if (!state.open) return;
+    if (e.key === "Escape") {
+      if (state.popover) {
+        state.popover = null;
+        renderPopover();
+        e.stopPropagation();
+      } else if (state.modal) {
+        closeModal();
+        e.stopPropagation();
+      } else if (state.drawer) {
+        closeDrawer();
+        e.stopPropagation();
+      } else {
+        toggle(false);
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "ы")) {
+      if (state.view === "journal" && state.changes.size) {
+        e.preventDefault();
+        saveJournalChanges();
+      } else if (state.view === "plan" && state.lessonChanges.size) {
+        e.preventDefault();
+        saveLessonChanges();
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Topbar / sidebar                                                   */
+  /* ------------------------------------------------------------------ */
+
+  function renderTopbar() {
+    if (!state.open) return;
+    const me = state.me;
+    const initials = me
+      ? `${(me.first_name || me.full_name || "?").slice(0, 1)}${(me.second_name || "").slice(0, 1)}`
+      : "?";
+    const auth = !!token();
+    shadow.getElementById("topbar").innerHTML = `
+      <div class="brand">
+        <div class="logo">ЭШ+</div>
+        <div>
+          <b>Электронная школа+</b>
+          <small>${esc(state.school?.label || "быстрый журнал учителя")}</small>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
+      <button class="chip-btn ${state.settings.dryRun ? "warn" : "ok"}" data-act="toggle-dry" title="Тестовый режим: изменения не отправляются на сервер">
+        ${ic(state.settings.dryRun ? "alert" : "zap", 14)}
+        ${state.settings.dryRun ? "Тестовый режим" : "Боевой режим"}
+      </button>
+      <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
+      <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
+      ${me ? `<div class="user"><div class="avatar">${esc(initials)}</div><div class="meta"><b>${esc(me.full_name)}</b><span>${esc(me.position || "учитель")}</span></div></div>` : ""}
+      <button class="icon-btn" data-act="close" title="Закрыть (Esc)">${ic("close", 18)}</button>
+    `;
+  }
+
+  function renderSidebar() {
+    if (!state.open) return;
+    const a = state.active;
+    const list = state.assignments;
+    shadow.getElementById("sidebar").innerHTML = `
+      <div class="nav-label">Журнал</div>
+      <button class="nav-item ${state.view === "dashboard" ? "active" : ""}" data-act="view" data-view="dashboard">${ic("grid", 16)} Обзор</button>
+      <button class="nav-item ${state.view === "journal" ? "active" : ""}" data-act="view" data-view="journal">${ic("book", 16)} Журнал</button>
+      <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
+      <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
+      <div class="nav-label">Мои классы</div>
+      <div id="class-list">
+        ${list.length
+          ? list.map((x) => `
+            <button class="class-mini ${a && a.key === x.key ? "active" : ""}" data-act="open-assignment" data-key="${esc(x.key)}">
+              <span class="class-badge">${esc(x.classLabel)}</span>
+              <span><b>${esc(x.subjectName)}</b><small>${esc(x.groupName ? "группа " + x.groupName : x.hours ? x.hours + " ч/нед" : "")}</small></span>
+            </button>`).join("")
+          : `<div class="foot" style="padding:8px 10px">${state.loading ? "Загружаем…" : "Классы не найдены"}</div>`}
+      </div>
+      <div class="foot">
+        <b>Alt + E</b> — открыть/закрыть<br>
+        <b>Ctrl + S</b> — сохранить изменения<br>
+        ${state.settings.dryRun ? "Сейчас включён <b>тестовый режим</b>: данные не меняются." : "<b>Боевой режим</b>: изменения сохраняются в журнал."}
+      </div>
+    `;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Маршрутизация                                                      */
+  /* ------------------------------------------------------------------ */
+
+  function renderMain() {
+    if (!state.open) return;
+    const main = shadow.getElementById("main");
+    if (!state.authError && !token()) state.authError = true;
+    if (state.authError) {
+      main.innerHTML = renderAuthView();
+      startLoginPoll();
+      return;
+    }
+    stopLoginPoll();
+    if (state.loading && !state.assignments.length) {
+      main.innerHTML = renderSkeleton();
+      return;
+    }
+    if (state.error && !state.assignments.length) {
+      main.innerHTML = renderErrorView(state.error);
+      return;
+    }
+    switch (state.view) {
+      case "journal":
+        main.innerHTML = renderJournalView();
+        break;
+      case "plan":
+        main.innerHTML = renderPlanView();
+        break;
+      case "finals":
+        main.innerHTML = renderFinalsView();
+        break;
+      case "settings":
+        main.innerHTML = renderSettingsView();
+        break;
+      default:
+        main.innerHTML = renderDashboardView();
+    }
+  }
+
+  function setView(view) {
+    state.view = view;
+    state.popover = null;
+    state.modal = null;
+    state.drawer = null;
+    renderSidebar();
+    renderMain();
+    renderLayers();
+    shadow.getElementById("main")?.scrollTo?.({ top: 0 });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Данные                                                             */
+  /* ------------------------------------------------------------------ */
+
+  async function boot() {
+    if (!state.open || state.booted || state.loading && state.me) return;
+    if (!token()) {
+      state.authError = true;
+      state.loading = false;
+      state.booted = true;
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+      return;
+    }
+    state.authError = false;
+    await loadMeta();
+  }
+
+  async function loadMeta(force = false) {
+    if (state.loading && state.me && !force) return;
+    state.loading = true;
+    state.error = null;
+    renderSidebar();
+    renderMain();
+    try {
+      const [me, year, tas] = await Promise.all([
+        api("/admin/auth/me"),
+        api("/education/planning/school_year"),
+        api("/education/planning/time_activities"),
+      ]);
+      state.me = me;
+      state.year = year;
+      state.school = {
+        id: me.school_id,
+        label: me.school_name,
+      };
+      const qs = (tas || []).filter((t) => t.type === "QUARTER");
+      state.quarters = qs.length
+        ? qs
+            .sort((a, b) => a.start_date - b.start_date)
+            .map((q, i) => ({ id: q.title, label: QUARTERS[i]?.label || `${i + 1} четверть`, start: q.start_date, end: q.end_date, uuid: q.uuid }))
+        : QUARTERS;
+      const now = Date.now();
+      state.quarter =
+        state.quarters.find((q) => now >= q.start && now <= q.end)?.id ||
+        [...state.quarters].reverse().find((q) => now >= q.start)?.id ||
+        state.quarters[0]?.id ||
+        "FIRST_QUARTER";
+
+      const q = encodeURIComponent(
+        JSON.stringify({
+          expr: { units: [{ field: "dt_disbanded", operator: "ISNULL", operands: [] }], operator: "AND" },
+          sorting: { level: "ASC", label: "ASC" },
+        })
+      );
+      const classes = await api(`/education/planning/schools/${me.school_id}/classes?q=${q}`);
+      const classArr = Array.isArray(classes) ? classes : classes?.items || classes?.value || [];
+      const subs = await mapLimit(classArr, 6, async (c) => {
+        try {
+          const data = await api(`/education/planning/classes/${c.uuid}/educational_subjects`);
+          return Array.isArray(data) ? data : data?.items || data?.value || [];
+        } catch {
+          return [];
+        }
+      });
+
+      const list = [];
+      classArr.forEach((c, idx) => {
+        for (const s of subs[idx]) {
+          for (const t of s.templates || []) {
+            if (t.teacher?.id !== me.profile_id) continue;
+            list.push({
+              key: `${c.uuid}:${s.uuid}:${t.uuid}`,
+              classId: c.uuid,
+              classLabel: `${c.level} ${c.label}`,
+              classLevel: c.level,
+              className: c.label,
+              subjectId: s.uuid,
+              subjectName: s.school_subject?.summary || s.summary || "Предмет",
+              templateId: t.uuid,
+              groupId: t.study_group?.uuid || c.uuid,
+              groupName: t.study_group?.name || t.study_group?.summary || "",
+              hours: t.study_hours || null,
+            });
+          }
+        }
+      });
+      list.sort((a, b) => b.classLevel - a.classLevel || a.classLabel.localeCompare(b.classLabel, "ru") || a.subjectName.localeCompare(b.subjectName, "ru"));
+      state.assignments = list;
+      state.loading = false;
+      state.booted = true;
+      state.authError = false;
+      const remembered = list.find((x) => x.key === state.settings.lastAssignment);
+      state.active = state.active || remembered || list[0] || null;
+      if (state.active && state.view === "dashboard") {
+        loadCardSummaries();
+      }
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+    } catch (e) {
+      state.loading = false;
+      state.booted = true;
+      if (e instanceof AuthError) {
+        state.authError = true;
+        state.error = null;
+      } else {
+        state.error = e.message || "Не удалось загрузить данные";
+      }
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+    }
+  }
+
+  async function loadCardSummaries() {
+    if (!state.assignments.length) return;
+    await mapLimit(state.assignments, 3, async (a) => {
+      try {
+        const data = await api(
+          `/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/lessons?quarter=${state.quarter}&group_id=${a.groupId}`
+        );
+        const lessons = Array.isArray(data) ? data : [];
+        const now = Date.now();
+        const next = lessons.find((l) => l.start_ts >= now) || lessons[lessons.length - 1];
+        state.cards[a.key] = {
+          next,
+          total: lessons.length,
+          emptyTopics: lessons.filter((l) => !l.topic).length,
+        };
+      } catch {
+        state.cards[a.key] = { error: true };
+      }
+    });
+    if (state.open && state.view === "dashboard") renderMain();
+  }
+
+  async function loadAssignment(assignment) {
+    if (!assignment) return;
+    state.active = assignment;
+    writeSettings({ lastAssignment: assignment.key });
+    state.loading = true;
+    state.error = null;
+    state.changes.clear();
+    state.lessonChanges.clear();
+    state.finalChanges.clear();
+    state.sel.clear();
+    renderSidebar();
+    renderMain();
+    try {
+      const base = `/education/journal/schools/${state.school.id}/classes/${assignment.classId}`;
+      const [students, whole, finals, plan] = await Promise.all([
+        api(`/education/planning/schools/${state.school.id}/classes/${assignment.classId}/students`),
+        api(`${base}/subjects/${assignment.subjectId}/lessons/whole?quarter=${state.quarter}&group_id=${assignment.groupId}`),
+        api(`${base}/subjects/${assignment.subjectId}/final_marks`),
+        api(`${base}/subjects/${assignment.subjectId}/lessons?quarter=${state.quarter}&group_id=${assignment.groupId}`),
+      ]);
+      state.students = (Array.isArray(students) ? students : []).slice().sort((a, b) => {
+        const by = (a.surname || "").localeCompare(b.surname || "", "ru");
+        return by || (a.name || "").localeCompare(b.name || "", "ru");
+      });
+      state.lessons = (Array.isArray(whole?.lessons) ? whole.lessons : Array.isArray(whole) ? whole : [])
+        .slice()
+        .sort((a, b) => a.start_ts - b.start_ts || (a.number || 0) - (b.number || 0));
+      normalizeLessonMarks(state.lessons);
+      state.planLessons = (Array.isArray(plan) ? plan : []).slice().sort((a, b) => a.start_ts - b.start_ts);
+      state.finalMarks = finals && typeof finals === "object" ? finals : {};
+      state.loading = false;
+      renderSidebar();
+      renderMain();
+    } catch (e) {
+      state.loading = false;
+      if (e instanceof AuthError) state.authError = true;
+      else state.error = e.message;
+      renderMain();
+    }
+  }
+
+  async function reloadJournal() {
+    if (!state.active) return;
+    const a = state.active;
+    const base = `/education/journal/schools/${state.school.id}/classes/${a.classId}`;
+    try {
+      const [students, whole, finals, plan] = await Promise.all([
+        api(`/education/planning/schools/${state.school.id}/classes/${a.classId}/students`),
+        api(`${base}/subjects/${a.subjectId}/lessons/whole?quarter=${state.quarter}&group_id=${a.groupId}`),
+        api(`${base}/subjects/${a.subjectId}/final_marks`),
+        api(`${base}/subjects/${a.subjectId}/lessons?quarter=${state.quarter}&group_id=${a.groupId}`),
+      ]);
+      state.students = (Array.isArray(students) ? students : []).slice().sort((x, y) => {
+        const by = (x.surname || "").localeCompare(y.surname || "", "ru");
+        return by || (x.name || "").localeCompare(y.name || "", "ru");
+      });
+      state.lessons = (Array.isArray(whole?.lessons) ? whole.lessons : []).slice().sort((x, y) => x.start_ts - y.start_ts || (x.number || 0) - (y.number || 0));
+      normalizeLessonMarks(state.lessons);
+      state.planLessons = (Array.isArray(plan) ? plan : []).slice().sort((x, y) => x.start_ts - y.start_ts);
+      state.finalMarks = finals && typeof finals === "object" ? finals : {};
+    } catch (e) {
+      if (e instanceof AuthError) state.authError = true;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Экраны: вход, загрузка, ошибка                                     */
+  /* ------------------------------------------------------------------ */
+
+  function renderAuthView() {
+    return `
+      <div class="auth">
+        <div class="logo">ЭШ+</div>
+        <h2>Войдите в электронную школу</h2>
+        <p>Расширение использует вашу текущую сессию на staff.e-schools.by. Пароль никуда не передаётся и не сохраняется.</p>
+        <div class="steps">
+          <div><b>1.</b> Откройте сайт и войдите под своей учётной записью.</div>
+          <div><b>2.</b> Вернитесь в журнал — сессия подхватится автоматически.</div>
+          <div><b>3.</b> Нажмите кнопку <b>ЭШ+</b> в правом нижнем углу.</div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" data-act="open-site">${ic("logout", 15)} Открыть e-schools.by</button>
+          <button class="btn" data-act="recheck">${ic("refresh", 15)} Я уже вошёл</button>
+        </div>
+      </div>`;
+  }
+
+  function renderSkeleton() {
+    return `
+      <div class="page-head">
+        <div><div class="skel" style="width:220px;height:24px"></div><div class="skel" style="width:300px;height:12px;margin-top:8px"></div></div>
+      </div>
+      <div class="stat-row">${Array.from({ length: 4 }).map(() => `<div class="stat"><div class="skel" style="width:60px;height:22px"></div><div class="skel" style="width:90px;height:10px;margin-top:8px"></div></div>`).join("")}</div>
+      <div class="cards">${Array.from({ length: 6 }).map(() => `<div class="card"><div class="skel" style="width:45%;height:18px"></div><div class="skel" style="width:75%;height:12px;margin-top:10px"></div><div class="skel" style="width:90%;height:12px;margin-top:8px"></div><div class="skel" style="width:100%;height:30px;margin-top:16px"></div></div>`).join("")}</div>`;
+  }
+
+  function renderErrorView(message) {
+    return `
+      <div class="empty" style="margin-top:40px">
+        <div class="big">${ic("alert", 42)}</div>
+        <h2 style="margin:8px 0 4px;font-size:18px">Не удалось загрузить данные</h2>
+        <p class="muted" style="max-width:520px;margin:0 auto 16px">${esc(message)}</p>
+        <div style="display:flex;gap:8px;justify-content:center">
+          <button class="btn primary" data-act="refresh">${ic("refresh", 15)} Повторить</button>
+          <button class="btn" data-act="open-site">Открыть сайт</button>
+        </div>
+      </div>`;
+  }
+
+  function startLoginPoll() {
+    if (state.loginPoll) return;
+    state.loginPoll = setInterval(() => {
+      if (!state.open) return;
+      if (token()) {
+        clearInterval(state.loginPoll);
+        state.loginPoll = null;
+        state.authError = false;
+        state.booted = false;
+        state.loading = true;
+        loadMeta(true);
+      }
+    }, 2200);
+  }
+
+  function stopLoginPoll() {
+    if (!state.loginPoll) return;
+    clearInterval(state.loginPoll);
+    state.loginPoll = null;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Обзор                                                              */
+  /* ------------------------------------------------------------------ */
+
+  function renderDashboardView() {
+    const list = state.assignments;
+    const active = state.active;
+    const classCount = new Set(list.map((x) => x.classId)).size;
+    const subjCount = new Set(list.map((x) => x.subjectId)).size;
+    const today = todayLabel();
+    return `
+      <div class="hero">
+        <div>
+          <h1>${greeting()}, ${esc((state.me?.first_name || "").trim())}!</h1>
+          <p>${esc(today)} · ${esc(state.school?.label || "")} · ${esc(quarterLabel(state.quarter))}</p>
+        </div>
+        <div class="art">${ic("spark", 46)}</div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat"><b>${classCount}</b><span>${plural(classCount, "класс", "класса", "классов")}</span></div>
+        <div class="stat"><b>${subjCount}</b><span>${plural(subjCount, "предмет", "предмета", "предметов")}</span></div>
+        <div class="stat"><b>${list.reduce((n, x) => n + (state.cards[x.key]?.total || 0), 0)}</b><span>${plural(list.reduce((n, x) => n + (state.cards[x.key]?.total || 0), 0), "урок", "урока", "уроков")} в плане за четверть</span></div>
+        <div class="stat"><b>${list.reduce((n, x) => n + (state.cards[x.key]?.emptyTopics || 0), 0)}</b><span>${plural(list.reduce((n, x) => n + (state.cards[x.key]?.emptyTopics || 0), 0), "урок", "урока", "уроков")} без темы</span></div>
+      </div>
+
+      <div class="page-head">
+        <div class="grow">
+          <h2>Мои классы</h2>
+          <p>Выберите класс и предмет, чтобы открыть журнал</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
+        </div>
+      </div>
+      ${list.length ? `<div class="cards">${list.map((a) => assignmentCard(a, active)).join("")}</div>` : renderNoAssignments()}
+    `;
+  }
+
+  function greeting() {
+    const h = new Date().getHours();
+    if (h < 6) return "Доброй ночи";
+    if (h < 12) return "Доброе утро";
+    if (h < 18) return "Добрый день";
+    return "Добрый вечер";
+  }
+
+  function plural(n, one, two, five) {
+    const m10 = n % 10;
+    const m100 = n % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return two;
+    return five;
+  }
+
+  function quarterLabel(id) {
+    return state.quarters.find((q) => q.id === id)?.label || "четверть";
+  }
+
+  function assignmentCard(a, active) {
+    const info = state.cards[a.key] || {};
+    const next = info.next;
+    const topic = next?.topic ? esc(next.topic) : "Тема не заполнена";
+    const when = next?.start_ts ? `${fmtDay(next.start_ts)} · ${weekday(next.start_ts)}` : "нет уроков";
+    return `
+      <button class="card" data-act="open-assignment" data-key="${esc(a.key)}">
+        <span class="accent" style="opacity:${active?.key === a.key ? 1 : .35}"></span>
+        <div class="top">
+          <span class="cls">${esc(a.classLabel)}</span>
+          <span class="subj">${esc(a.subjectName)}</span>
+          <span class="grow"></span>
+          <span class="pill">${esc(a.hours ? a.hours + " ч/нед" : a.groupName || "класс")}</span>
+        </div>
+        <div class="topic">${topic}</div>
+        <div class="bottom">
+          <span>${ic("clock", 13)} ${esc(when)}</span>
+          <span class="go">Открыть журнал →</span>
+        </div>
+      </button>`;
+  }
+
+  function renderNoAssignments() {
+    return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p></div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Журнал                                                             */
+  /* ------------------------------------------------------------------ */
+
+  function effectiveMark(lesson, student) {
+    const ch = state.changes.get(`${lesson.uuid}:${student.id}`);
+    if (ch) {
+      if (ch.delete) return null;
+      return { ...ch, staged: true };
+    }
+    return lesson.student_marks?.[student.id] || null;
+  }
+
+  function normalizeLessonMarks(lessons) {
+    for (const l of lessons || []) {
+      if (Array.isArray(l.student_marks)) {
+        const map = {};
+        for (const m of l.student_marks) {
+          if (m) map[m.student_id || m.student] = m;
+        }
+        l.student_marks = map;
+      } else if (!l.student_marks) {
+        l.student_marks = {};
+      }
+    }
+  }
+
+  function hasUnsaved() {
+    return state.changes.size + state.lessonChanges.size + state.finalChanges.size > 0;
+  }
+
+  function isActiveStudent(s) {
+    if (!s) return false;
+    if (s.dt_to) return false;
+    if (s.special?.type === "NOT_STUDY") return false;
+    return true;
+  }
+
+  function renderJournalView() {
+    const a = state.active;
+    if (!a) return renderNoAssignments();
+    if (state.loading) return renderSkeleton();
+    const lessons = state.lessons;
+    const students = state.students.filter((s) => {
+      const q = state.search.trim().toLowerCase();
+      if (!q) return true;
+      return fullName(s).toLowerCase().includes(q);
+    });
+    const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
+
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>${esc(a.classLabel)} · ${esc(a.subjectName)}</h2>
+          <p>${esc(quarterLabel(state.quarter))} · ${students.length} ${plural(students.length, "ученик", "ученика", "учеников")} · ${lessons.length} ${plural(lessons.length, "урок", "урока", "уроков")}</p>
+        </div>
+        <div class="head-actions">
+          <select class="select" data-act="quarter">${qOpts}</select>
+          <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
+          <button class="btn" data-act="plan-quick">${ic("calendar", 15)} План</button>
+        </div>
+      </div>
+
+      <div class="grid-toolbar">
+        <input class="inp" data-act="search" placeholder="Поиск ученика…" value="${esc(state.search)}" style="width:220px">
+        <div class="grow"></div>
+        <div class="legend">
+          <span><i style="background:var(--mark-great-bg)"></i>9–10</span>
+          <span><i style="background:var(--mark-good-bg)"></i>7–8</span>
+          <span><i style="background:var(--mark-mid-bg)"></i>5–6</span>
+          <span><i style="background:var(--mark-low-bg)"></i>1–4</span>
+          <span><i style="background:var(--mark-abs-bg)"></i>н</span>
+        </div>
+      </div>
+
+      ${lessons.length ? `
+      <div class="grid-wrap" id="grid-wrap">
+        <table class="jgrid">
+          <thead>
+            <tr>
+              <th class="col-student">Ученик</th>
+              <th title="Пропуски">Проп.</th>
+              <th title="Количество отметок">Отм.</th>
+              <th title="Средний балл">Средн.</th>
+              ${lessons.map((l) => `
+                <th class="lesson ${isWeekend(l.start_ts) ? "weekend" : ""}" title="${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}${l.type ? " · " + esc(LESSON_TYPES[l.type] || l.type) : ""}">
+                  <div class="d">${fmtDay(l.start_ts)}</div>
+                  <div class="w">${weekday(l.start_ts)} · ${esc(String(l.number || ""))}</div>
+                </th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${students.map((s, ri) => {
+              const ms = lessons.map((l) => effectiveMark(l, s)).filter(Boolean);
+              const abs = ms.filter((m) => m.mark === "н" || m.mark === "н/а" || m.kind === "ABSENT").length;
+              const cnt = ms.filter((m) => m.mark && m.mark !== "н" && m.mark !== "н/а").length;
+              const avg = avgOf(ms);
+              return `<tr data-name="${esc(fullName(s).toLowerCase())}" class="${isActiveStudent(s) ? "" : "inactive"}">
+                <td class="col-student">
+                  <div class="stud-cell"><span class="idx">${ri + 1}</span><span class="nm" title="${esc(fullName(s))}${s.dt_to ? " · выбыл " + s.dt_to : ""}">${esc(shortName(s))}</span></div>
+                </td>
+                <td class="stat-cell">${abs || ""}</td>
+                <td class="stat-cell">${cnt || ""}</td>
+                <td class="stat-cell avg">${avg || ""}</td>
+                ${lessons.map((l, ci) => renderMarkCell(l, s, ri, ci)).join("")}
+              </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${renderBulkBar()}
+      ${renderSaveBar("journal")}
+      ` : `<div class="empty"><div class="big">${ic("calendar", 42)}</div><h3 style="margin:0 0 4px">В этой четверти нет уроков</h3><p class="muted" style="margin:0">Выберите другую четверть вверху страницы.</p></div>`}
+    `;
+  }
+
+  function isWeekend(ts) {
+    const d = new Date(ts).getDay();
+    return d === 0 || d === 6;
+  }
+
+  function renderMarkCell(lesson, student, ri, ci) {
+    const key = `${lesson.uuid}:${student.id}`;
+    const m = effectiveMark(lesson, student);
+    const staged = state.changes.has(key);
+    const sel = state.sel.has(key);
+    const tone = m ? toneForMark(m.mark) : "empty";
+    const title = m
+      ? [m.mark, m.type ? MARK_TYPES[m.type] || m.type : "", m.comment || ""].filter(Boolean).join(" · ")
+      : "Поставить отметку";
+    return `<td>
+      <button class="cell ${staged ? "staged" : ""} ${sel ? "sel" : ""}" data-act="cell" data-l="${lesson.uuid}" data-s="${student.id}" data-r="${ri}" data-c="${ci}" title="${esc(title)}">
+        ${m ? `<span class="chip ${tone}">${esc(m.mark)}</span>` : `<span class="plus">+</span>`}
+      </button>
+    </td>`;
+  }
+
+  function renderBulkBar() {
+    if (!state.sel.size) return "";
+    return `
+      <div class="savebar" style="position:sticky;bottom:52px">
+        <span class="cnt">Выбрано: ${state.sel.size}</span>
+        <select class="select" id="bulk-mark" style="width:130px">
+          <option value="">Отметка…</option>
+          ${NUMERIC.map((m) => `<option value="${m}">${m}</option>`).join("")}
+          ${SYMBOLS.map((m) => `<option value="${m}">${m}</option>`).join("")}
+          <option value="__clear">— очистить —</option>
+        </select>
+        <button class="btn primary sm" data-act="bulk-apply">Применить</button>
+        <button class="btn sm" data-act="bulk-absent">${ic("check", 13)} Н</button>
+        <button class="btn sm" data-act="bulk-clear">Снять выбор</button>
+        <span class="grow"></span>
+        <span class="hint">Shift — диапазон, Ctrl/Cmd — точечно</span>
+      </div>`;
+  }
+
+  function renderSaveBar(kind) {
+    const map = kind === "journal" ? state.changes : kind === "plan" ? state.lessonChanges : state.finalChanges;
+    if (!map.size) return "";
+    const label = kind === "plan" ? `в плане` : kind === "finals" ? `в итоговых` : `в отметках`;
+    return `
+      <div class="savebar">
+        <span class="cnt">${map.size} ${plural(map.size, "изменение", "изменения", "изменений")} ${label}</span>
+        <span class="grow"></span>
+        ${state.saving ? `<span class="hint">Сохраняем…</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
+        <button class="btn" data-act="discard-${kind}">Отменить</button>
+        <button class="btn primary" data-act="save-${kind}" ${state.saving ? "disabled" : ""}>${ic("save", 14)} ${state.settings.dryRun ? "Проверить" : "Сохранить"}</button>
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Поповер отметки / итоговой                                         */
+  /* ------------------------------------------------------------------ */
+
+  function openMarkPopover(lesson, student, anchor) {
+    const r = anchor.getBoundingClientRect();
+    state.popover = { type: "mark", lessonId: lesson.uuid, studentId: student.id, x: r.left, y: r.bottom };
+    renderPopover();
+  }
+
+  function renderPopover() {
+    if (!popLayer) return;
+    const p = state.popover;
+    if (!p) {
+      popLayer.innerHTML = "";
+      return;
+    }
+    if (p.type === "final") {
+      popLayer.innerHTML = renderFinalPopover(p);
+      return;
+    }
+    const lesson = state.lessons.find((l) => l.uuid === p.lessonId);
+    const student = state.students.find((s) => s.id === p.studentId);
+    if (!lesson || !student) {
+      state.popover = null;
+      popLayer.innerHTML = "";
+      return;
+    }
+    const m = effectiveMark(lesson, student);
+    const value = m?.mark || "";
+    const type = m?.type || "";
+    const comment = m?.comment || "";
+    const { x, y } = popoverPos(p, 318, 372);
+    popLayer.innerHTML = `
+      <div class="pop" style="left:${x}px;top:${y}px" role="dialog">
+        <h4>${esc(shortName(student))}</h4>
+        <div class="sub">${esc(fmtDate(lesson.start_ts))} · ${lessonNumberLabel(lesson.number)} · ${esc(state.active?.classLabel || "")}</div>
+        <div class="mark-grid">
+          ${NUMERIC.map((n) => `<button class="mk" data-act="pop-mark" data-mark="${n}">${n}</button>`).join("")}
+        </div>
+        <div class="mark-grid sym">
+          ${SYMBOLS.map((s) => `<button class="mk sym" data-act="pop-mark" data-mark="${s}">${s}</button>`).join("")}
+        </div>
+        <div class="row">
+          <label>Тип</label>
+          <select class="select" id="pop-type">
+            <option value="">без типа</option>
+            ${Object.entries(MARK_TYPES).map(([k, v]) => `<option value="${k}" ${k === type ? "selected" : ""}>${esc(v)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="row">
+          <label>Комм.</label>
+          <input class="inp" id="pop-comment" placeholder="Комментарий к отметке" value="${esc(comment)}">
+        </div>
+        <div class="foot">
+          ${m && !m.delete ? `<button class="btn danger sm" data-act="pop-delete" title="Удалить отметку">${ic("trash", 14)}</button>` : ""}
+          <button class="btn sm" data-act="pop-close">Отмена</button>
+          <button class="btn primary sm" data-act="pop-save">Готово</button>
+        </div>
+      </div>`;
+  }
+
+  function renderFinalPopover(p) {
+    const student = state.students.find((s) => s.id === p.studentId);
+    const cur = finalEffective(p.studentId, p.period);
+    const { x, y } = popoverPos(p, 288, 300);
+    return `
+      <div class="pop" style="left:${x}px;top:${y}px;width:288px" role="dialog">
+        <h4>${esc(shortName(student || {}))}</h4>
+        <div class="sub">${esc(periodLabel(p.period))} · итоговая отметка</div>
+        <div class="mark-grid">
+          ${NUMERIC.map((n) => `<button class="mk" data-act="final-pick" data-mark="${n}">${n}</button>`).join("")}
+        </div>
+        <div class="mark-grid sym">
+          ${["зач.", "незач.", "н"].map((s) => `<button class="mk sym" data-act="final-pick" data-mark="${s}">${s}</button>`).join("")}
+        </div>
+        <div class="foot">
+          ${cur?.mark ? `<button class="btn danger sm" data-act="final-clear">${ic("trash", 14)}</button>` : ""}
+          <button class="btn sm" data-act="pop-close">Закрыть</button>
+        </div>
+      </div>`;
+  }
+
+  function popoverPos(p, w, h) {
+    let x = p.x;
+    let y = p.y + 6;
+    if (x + w > window.innerWidth - 12) x = window.innerWidth - w - 12;
+    if (x < 12) x = 12;
+    if (y + h > window.innerHeight - 12) y = Math.max(12, p.y - h - 8);
+    return { x, y };
+  }
+
+  function closePopover() {
+    state.popover = null;
+    renderPopover();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* План уроков                                                        */
+  /* ------------------------------------------------------------------ */
+
+  function planValue(lesson, field) {
+    const ch = state.lessonChanges.get(lesson.uuid);
+    if (ch && ch[field] !== undefined) return ch[field];
+    return lesson[field];
+  }
+
+  function renderPlanView() {
+    const a = state.active;
+    if (!a) return renderNoAssignments();
+    if (state.loading) return renderSkeleton();
+    const lessons = state.planLessons;
+    if (!lessons.length) {
+      return `<div class="page-head"><div class="grow"><h2>План уроков · ${esc(a.classLabel)}</h2><p>${esc(a.subjectName)}</p></div></div>
+        <div class="empty"><div class="big">${ic("calendar", 42)}</div><h3 style="margin:0 0 4px">Нет уроков в этой четверти</h3><p class="muted" style="margin:0">Уроки создаются в электронном журнале на сайте.</p></div>`;
+    }
+    let lastMonth = "";
+    const rows = lessons.map((l) => {
+      const month = fmtMonth(l.start_ts);
+      const monthRow = month !== lastMonth ? `<tr class="month-row"><td colspan="6">${esc(month)}</td></tr>` : "";
+      lastMonth = month;
+      const topic = planValue(l, "topic") || "";
+      const hw = planValue(l, "homework") || "";
+      const type = planValue(l, "type") || "";
+      const staged = state.lessonChanges.has(l.uuid);
+      return `${monthRow}
+        <tr class="edit-row" data-act="plan-open" data-uuid="${l.uuid}" style="${staged ? "box-shadow:inset 3px 0 0 var(--primary)" : ""}">
+          <td class="num">${l.number || ""}</td>
+          <td class="date">${fmtDay(l.start_ts)}<div class="muted" style="font-size:10px;font-weight:400">${weekday(l.start_ts)}</div></td>
+          <td><span class="pill">${esc(lessonNumberLabel(l.number))}</span>${type ? `<div style="margin-top:4px"><span class="pill warn">${esc(LESSON_TYPES[type] || type)}</span></div>` : ""}</td>
+          <td class="topic">
+            <div class="t" style="${!topic ? "color:var(--muted)" : ""}">${esc(topic || "— тема не заполнена —")}</div>
+          </td>
+          <td class="topic">
+            <div class="hw">${esc(hw || "—")}</div>
+            ${l.homework_target_id ? `<div class="muted" style="font-size:10px;margin-top:2px">на дату ${esc(fmtDate((lessons.find((x) => x.uuid === l.homework_target_id) || {}).start_ts))}</div>` : ""}
+          </td>
+          <td style="white-space:nowrap">${ic("edit", 15)}</td>
+        </tr>`;
+    }).join("");
+
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>План уроков · ${esc(a.classLabel)}</h2>
+          <p>${esc(a.subjectName)} · ${esc(quarterLabel(state.quarter))} · ${lessons.length} ${plural(lessons.length, "урок", "урока", "уроков")}</p>
+        </div>
+        <div class="head-actions">
+          <select class="select" data-act="quarter">${state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("")}</select>
+          <button class="btn" data-act="plan-bulk">${ic("wand", 15)} Массово заполнить</button>
+          <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th style="width:34px">№</th><th style="width:76px">Дата</th><th style="width:96px">Урок</th><th>Тема урока</th><th style="width:32%">Домашнее задание</th><th style="width:34px"></th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      ${renderSaveBar("plan")}
+    `;
+  }
+
+  function openPlanDrawer(lessonId) {
+    const l = state.planLessons.find((x) => x.uuid === lessonId);
+    if (!l) return;
+    state.drawer = { type: "lesson", lessonId };
+    renderModal();
+  }
+
+  function renderLessonDrawer(l) {
+    const topic = planValue(l, "topic") || "";
+    const hw = planValue(l, "homework") || "";
+    const type = planValue(l, "type") || "";
+    const comment = planValue(l, "comment") || "";
+    const message = planValue(l, "message") || "";
+    const target = planValue(l, "homework_target_id") || l.homework_target_id || "";
+    const allTargets = state.planLessons.filter((x) => x.start_ts >= l.start_ts && x.uuid !== l.uuid);
+    const targets = allTargets.slice(0, 20);
+    if (target && !targets.some((x) => x.uuid === target)) {
+      const cur = state.planLessons.find((x) => x.uuid === target);
+      if (cur) targets.unshift(cur);
+    }
+    return `
+      <div class="drawer-back" data-act="drawer-close"></div>
+      <div class="drawer" role="dialog">
+        <header>
+          <div class="grow">
+            <h3>${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}</h3>
+            <div class="sub">${esc(state.active?.classLabel || "")} · ${esc(state.active?.subjectName || "")}</div>
+          </div>
+          <button class="icon-btn" data-act="drawer-close">${ic("close", 18)}</button>
+        </header>
+        <div class="body">
+          <div class="split">
+            <div class="field"><label>№ урока</label><input class="inp" id="dr-number" type="number" min="1" value="${esc(l.number || "")}"></div>
+            <div class="field"><label>Вид урока</label><select class="select" id="dr-type"><option value="">обычный</option>${Object.entries(LESSON_TYPES).map(([k, v]) => `<option value="${k}" ${k === type ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+          </div>
+          <div class="field"><label>Тема урока</label><textarea class="inp" id="dr-topic" rows="4" placeholder="Например: Квадратные корни и их свойства">${esc(topic)}</textarea></div>
+          <div class="field"><label>Домашнее задание</label><textarea class="inp" id="dr-homework" rows="3" placeholder="§6: №1.401; №1.390">${esc(hw)}</textarea></div>
+          <div class="field"><label>Домашнее задание на дату</label><select class="select" id="dr-target"><option value="">не задано</option>${targets.map((x) => `<option value="${x.uuid}" ${x.uuid === target ? "selected" : ""}>${fmtDate(x.start_ts)} · ${esc(lessonNumberLabel(x.number))}</option>`).join("")}</select></div>
+          <div class="field"><label>Комментарий к уроку (виден только педагогу)</label><textarea class="inp" id="dr-comment" rows="2">${esc(comment)}</textarea></div>
+          <div class="field"><label>Сообщение для родителей</label><textarea class="inp" id="dr-message" rows="2">${esc(message)}</textarea></div>
+          <div class="muted" style="font-size:11px">Отметки не затрагиваются: при сохранении они отправляются без изменений.</div>
+        </div>
+        <div class="foot">
+          <button class="btn" data-act="drawer-close">Отмена</button>
+          <button class="btn primary grow" data-act="drawer-save">${ic("save", 14)} Применить</button>
+        </div>
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Итоговые                                                           */
+  /* ------------------------------------------------------------------ */
+
+  function finalExisting(studentId, period) {
+    const arr = state.finalMarks?.[studentId] || [];
+    return arr.find((m) => m.type === period) || null;
+  }
+
+  function finalEffective(studentId, period) {
+    const ch = state.finalChanges.get(`${studentId}:${period}`);
+    if (ch) return ch.delete ? null : ch;
+    return finalExisting(studentId, period);
+  }
+
+  function periodLabel(id) {
+    return PERIODS.find((p) => p.id === id)?.label || id;
+  }
+
+  function renderFinalsView() {
+    const a = state.active;
+    if (!a) return renderNoAssignments();
+    if (state.loading) return renderSkeleton();
+    const cols = PERIODS;
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>Итоговые · ${esc(a.classLabel)}</h2>
+          <p>${esc(a.subjectName)} · ${esc(state.year?.label || "")}</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
+        </div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Ученик</th>${cols.map((p) => `<th style="text-align:center">${esc(p.label)}</th>`).join("")}</tr></thead>
+          <tbody>
+            ${state.students.map((s, i) => `<tr>
+              <td><div class="stud-cell"><span class="idx">${i + 1}</span><span class="nm">${esc(shortName(s))}</span></div></td>
+              ${cols.map((p) => {
+                const m = finalEffective(s.id, p.id);
+                const staged = state.finalChanges.has(`${s.id}:${p.id}`);
+                if (!isActiveStudent(s)) {
+                  return `<td style="text-align:center;opacity:.45">${m?.mark ? `<span class="chip ${toneForMark(m.mark)}">${esc(m.mark)}</span>` : "—"}</td>`;
+                }
+                return `<td style="text-align:center">
+                  <button class="cell ${staged ? "staged" : ""}" data-act="final-cell" data-s="${s.id}" data-p="${p.id}" style="height:36px" title="${esc(periodLabel(p.id))}">
+                    ${m?.mark ? `<span class="chip ${toneForMark(m.mark)}">${esc(m.mark)}</span>` : `<span class="plus" style="opacity:.45">+</span>`}
+                  </button>
+                </td>`;
+              }).join("")}
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      ${renderSaveBar("finals")}
+    `;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Настройки                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function renderSettingsView() {
+    const me = state.me;
+    const exp = tokenExpiry();
+    return `
+      <div class="page-head">
+        <div class="grow"><h2>Настройки</h2><p>Внешний вид, безопасность и журнал действий</p></div>
+      </div>
+      <div class="settings-grid">
+        <div class="panel">
+          <h3>Учётная запись</h3>
+          <p class="sub">Данные берутся из текущей сессии сайта</p>
+          <div class="switch"><div class="txt"><b>${esc(me?.full_name || "—")}</b><span>${esc(me?.position || "")} · ${esc(state.school?.label || "")}</span></div></div>
+          <div class="switch"><div class="txt"><b>Сессия</b><span>${exp ? "действует до " + exp : "не найдена"}</span></div><span class="pill ${token() ? "ok" : "warn"}">${token() ? "активна" : "нет"}</span></div>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <button class="btn" data-act="open-site">${ic("logout", 14)} Открыть сайт</button>
+            <button class="btn" data-act="refresh">${ic("refresh", 14)} Обновить данные</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Безопасность</h3>
+          <p class="sub">По умолчанию включён тестовый режим</p>
+          <div class="switch">
+            <div class="txt"><b>Тестовый режим</b><span>Показывать изменения, но не отправлять их на сервер</span></div>
+            <button class="toggle ${state.settings.dryRun ? "on" : ""}" data-act="set-setting" data-key="dryRun" aria-label="Тестовый режим"></button>
+          </div>
+          <div class="switch">
+            <div class="txt"><b>Подтверждать сохранение</b><span>Спрашивать перед отправкой пачки изменений</span></div>
+            <button class="toggle ${state.settings.confirmSave ? "on" : ""}" data-act="set-setting" data-key="confirmSave" aria-label="Подтверждение"></button>
+          </div>
+          <div class="switch">
+            <div class="txt"><b>Тема</b><span>Светлая, тёмная или как в системе</span></div>
+            <select class="select" data-act="theme-select" style="width:120px">
+              <option value="auto" ${state.settings.theme === "auto" ? "selected" : ""}>Авто</option>
+              <option value="light" ${state.settings.theme === "light" ? "selected" : ""}>Светлая</option>
+              <option value="dark" ${state.settings.theme === "dark" ? "selected" : ""}>Тёмная</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="panel" style="grid-column:1/-1">
+          <h3>Журнал действий</h3>
+          <p class="sub">Каждое сохранение фиксируется локально. В тестовом режиме запросы не уходят на сервер.</p>
+          <div class="audit" id="audit-box">
+            ${state.audit.length
+              ? state.audit.map((e) => `<div class="e"><b>${new Date(e.at).toLocaleString("ru-RU")}</b> · ${esc(e.method || "GET")} ${esc(e.path || "")} ${e.dryRun ? "· <span style='color:var(--warning)'>тест</span>" : e.status ? "· " + e.status : ""}${e.error ? " · " + esc(e.error) : ""}</div>`).join("")
+              : `<div class="muted">Пока пусто</div>`}
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+            <button class="btn" data-act="export-audit">${ic("download", 14)} Экспорт JSON</button>
+            <button class="btn danger" data-act="clear-audit">${ic("trash", 14)} Очистить</button>
+          </div>
+        </div>
+
+        <div class="panel" style="grid-column:1/-1">
+          <h3>Горячие клавиши</h3>
+          <p class="sub">Работают, когда журнал открыт</p>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12px">
+            <span><span class="kbd">Alt</span> + <span class="kbd">E</span> — открыть/закрыть</span>
+            <span><span class="kbd">1</span>…<span class="kbd">10</span> — поставить отметку в активную ячейку</span>
+            <span><span class="kbd">Н</span> — пропуск</span>
+            <span><span class="kbd">Enter</span> — редактор ячейки</span>
+            <span><span class="kbd">Ctrl</span> + <span class="kbd">S</span> — сохранить</span>
+            <span><span class="kbd">Esc</span> — закрыть</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function tokenExpiry() {
+    const t = token();
+    if (!t) return "";
+    try {
+      const payload = JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return new Date(payload.exp * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "";
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Модальные окна и тосты                                             */
+  /* ------------------------------------------------------------------ */
+
+  function renderModal() {
+    if (!modalLayer) return;
+    let html = "";
+    if (state.modal) {
+      const m = state.modal;
+      html += `<div class="modal-back" data-act="modal-close"></div>
+        <div class="modal" role="dialog" aria-modal="true">
+          <h3>${esc(m.title || "")}</h3>
+          ${m.sub ? `<p class="sub">${esc(m.sub)}</p>` : ""}
+          ${m.body || ""}
+          <div class="actions">
+            <button class="btn" data-act="modal-close">${esc(m.cancelLabel || "Отмена")}</button>
+            ${m.onOk ? `<button class="btn ${m.danger ? "danger" : "primary"}" data-act="modal-ok">${esc(m.okLabel || "Сохранить")}</button>` : ""}
+          </div>
+        </div>`;
+    }
+    if (state.drawer) {
+      const l = state.planLessons.find((x) => x.uuid === state.drawer.lessonId);
+      if (l) html += renderLessonDrawer(l);
+    }
+    modalLayer.innerHTML = html;
+  }
+
+  function closeModal() {
+    const cancel = state.modal?.onCancel;
+    state.modal = null;
+    renderModal();
+    if (cancel) cancel();
+  }
+
+  function closeDrawer() {
+    state.drawer = null;
+    renderModal();
+  }
+
+  function confirmDialog({ title, sub, okLabel, danger }) {
+    return new Promise((resolve) => {
+      state.modal = {
+        title,
+        sub,
+        okLabel,
+        danger,
+        onOk: () => {
+          state.modal = null;
+          renderModal();
+          resolve(true);
+        },
+        onCancel: () => resolve(false),
+      };
+      renderModal();
+    });
+  }
+
+  function toast(message, type = "") {
+    if (!toastLayer) return;
+    const el = document.createElement("div");
+    el.className = `toast ${type}`;
+    el.innerHTML = `${type === "err" ? ic("alert", 16) : type === "ok" ? ic("check", 16) : ic("spark", 16)}<div>${esc(message)}</div>`;
+    toastLayer.appendChild(el);
+    setTimeout(() => el.remove(), 4600);
+  }
+
+  function renderToasts() {
+    /* тосты создаются напрямую */
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* События                                                            */
+  /* ------------------------------------------------------------------ */
+
+  function hookEvents() {
+    shadow.addEventListener("click", onShellClick);
+    shadow.addEventListener("change", onShellChange);
+    shadow.addEventListener("input", onShellInput);
+    shadow.addEventListener("scroll", () => {
+      if (state.popover) closePopover();
+    }, true);
+    document.addEventListener("keydown", onGridKey, true);
+  }
+
+  function onShellClick(e) {
+    const el = e.target.closest("[data-act]");
+    if (!el) {
+      if (state.popover && !e.target.closest(".pop")) closePopover();
+      return;
+    }
+    const act = el.dataset.act;
+    switch (act) {
+      case "close":
+        toggle(false);
+        break;
+      case "theme": {
+        const next = themeValue() === "dark" ? "light" : "dark";
+        writeSettings({ theme: next });
+        applyTheme();
+        renderTopbar();
+        break;
+      }
+      case "settings":
+        setView("settings");
+        break;
+      case "toggle-dry":
+        requestDryRun(!state.settings.dryRun);
+        break;
+      case "view":
+        setView(el.dataset.view);
+        break;
+      case "open-assignment": {
+        if (hasUnsaved()) {
+          toast("Сначала сохраните или отмените изменения", "err");
+          break;
+        }
+        const a = state.assignments.find((x) => x.key === el.dataset.key);
+        if (!a) break;
+        state.view = "journal";
+        state.search = "";
+        loadAssignment(a);
+        break;
+      }
+      case "refresh":
+        if (hasUnsaved()) {
+          toast("Сначала сохраните или отмените изменения", "err");
+          break;
+        }
+        reloadAll();
+        break;
+      case "recheck":
+        state.authError = false;
+        state.booted = false;
+        state.loading = true;
+        loadMeta(true);
+        break;
+      case "open-site":
+        window.open("https://e-schools.by/", "_blank", "noopener");
+        break;
+      case "cell":
+        onCellClick(el, e);
+        break;
+      case "pop-mark":
+        stageFromPopover(el.dataset.mark);
+        break;
+      case "pop-save":
+        savePopover();
+        break;
+      case "pop-delete":
+        deletePopoverMark();
+        break;
+      case "pop-close":
+        closePopover();
+        break;
+      case "bulk-apply":
+        bulkApply();
+        break;
+      case "bulk-absent":
+        bulkApply("н");
+        break;
+      case "bulk-clear":
+        bulkApply("__clear");
+        break;
+      case "bulk-deselect":
+        state.sel.clear();
+        renderMain();
+        break;
+      case "save-journal":
+        saveJournalChanges();
+        break;
+      case "discard-journal":
+        state.changes.clear();
+        renderMain();
+        break;
+      case "plan-quick":
+        setView("plan");
+        break;
+      case "plan-open":
+        openPlanDrawer(el.dataset.uuid);
+        break;
+      case "plan-bulk":
+        openBulkPlanModal();
+        break;
+      case "save-plan":
+        saveLessonChanges();
+        break;
+      case "discard-plan":
+        state.lessonChanges.clear();
+        renderMain();
+        break;
+      case "drawer-close":
+        closeDrawer();
+        break;
+      case "drawer-save":
+        saveDrawer();
+        break;
+      case "final-cell":
+        openFinalPopover(el);
+        break;
+      case "final-pick":
+        pickFinal(el.dataset.mark);
+        break;
+      case "final-clear":
+        clearFinal();
+        break;
+      case "save-finals":
+        saveFinalChanges();
+        break;
+      case "discard-finals":
+        state.finalChanges.clear();
+        renderMain();
+        break;
+      case "set-setting": {
+        const key = el.dataset.key;
+        if (key === "dryRun") {
+          requestDryRun(!state.settings.dryRun);
+          break;
+        }
+        writeSettings({ [key]: !state.settings[key] });
+        renderTopbar();
+        renderSidebar();
+        renderMain();
+        break;
+      }
+      case "export-audit":
+        exportAudit();
+        break;
+      case "clear-audit":
+        clearAudit();
+        break;
+      case "modal-close":
+        closeModal();
+        break;
+      case "modal-ok": {
+        const fn = state.modal?.onOk;
+        if (!fn) break;
+        fn();
+        if (state.modal) {
+          state.modal = null;
+          renderModal();
+        }
+        break;
+      }
+      case "plan-bulk-apply":
+        break;
+    }
+  }
+
+  function onShellChange(e) {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    if (el.dataset.act === "quarter") {
+      if (hasUnsaved()) {
+        el.value = state.quarter;
+        toast("Сначала сохраните или отмените изменения", "err");
+        return;
+      }
+      state.quarter = el.value;
+      if (state.active) loadAssignment(state.active).then(() => loadCardSummaries());
+      else loadMeta(true);
+    }
+    if (el.dataset.act === "theme-select") {
+      writeSettings({ theme: el.value });
+      applyTheme();
+      renderTopbar();
+      renderMain();
+    }
+  }
+
+  function onShellInput(e) {
+    const el = e.target.closest("[data-act]");
+    if (!el) return;
+    if (el.dataset.act === "search") {
+      state.search = el.value;
+      const q = el.value.trim().toLowerCase();
+      $$(".jgrid tbody tr", shadow).forEach((tr) => {
+        tr.style.display = !q || (tr.dataset.name || "").includes(q) ? "" : "none";
+      });
+    }
+  }
+
+  function applyTheme() {
+    const app = shadow?.querySelector(".app");
+    if (app) app.dataset.theme = themeValue();
+  }
+
+  function requestDryRun(next) {
+    if (!next) {
+      confirmDialog({
+        title: "Включить боевой режим?",
+        sub: "Изменения будут отправляться в электронный журнал сразу после нажатия «Сохранить». Проверьте, что вы понимаете, какие отметки и темы меняете.",
+        okLabel: "Включить боевой режим",
+        danger: true,
+      }).then((ok) => {
+        if (!ok) return;
+        writeSettings({ dryRun: false });
+        renderTopbar();
+        renderSidebar();
+        renderMain();
+        toast("Боевой режим включён", "ok");
+      });
+      return;
+    }
+    writeSettings({ dryRun: true });
+    renderTopbar();
+    renderSidebar();
+    renderMain();
+    toast("Тестовый режим включён: изменения не отправляются");
+  }
+
+  function onCellClick(el, e) {
+    const lesson = state.lessons.find((l) => l.uuid === el.dataset.l);
+    const student = state.students.find((s) => s.id === el.dataset.s);
+    if (!lesson || !student || !isActiveStudent(student)) return;
+    const key = `${lesson.uuid}:${student.id}`;
+    const r = Number(el.dataset.r);
+    const c = Number(el.dataset.c);
+    if (e.shiftKey && state.anchor) {
+      selectRange(state.anchor, { r, c });
+      state.focus = { r, c };
+      renderMain();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      if (state.sel.has(key)) state.sel.delete(key);
+      else state.sel.add(key);
+      state.anchor = { r, c, key };
+      state.focus = { r, c };
+      renderMain();
+      return;
+    }
+    state.sel = new Set([key]);
+    state.anchor = { r, c, key };
+    state.focus = { r, c };
+    const rect = el.getBoundingClientRect();
+    state.popover = {
+      type: "mark",
+      lessonId: lesson.uuid,
+      studentId: student.id,
+      x: rect.left,
+      y: rect.bottom,
+    };
+    renderMain();
+    renderPopover();
+  }
+
+  function visibleStudents() {
+    const q = state.search.trim().toLowerCase();
+    return state.students.filter((s) => !q || fullName(s).toLowerCase().includes(q));
+  }
+
+  function selectRange(a, b) {
+    const students = visibleStudents();
+    const lessons = state.lessons;
+    const r1 = Math.min(a.r, b.r);
+    const r2 = Math.max(a.r, b.r);
+    const c1 = Math.min(a.c, b.c);
+    const c2 = Math.max(a.c, b.c);
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        if (students[r] && lessons[c]) state.sel.add(`${lessons[c].uuid}:${students[r].id}`);
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Стейджинг отметок                                                  */
+  /* ------------------------------------------------------------------ */
+
+  function stageMark(lesson, student, mark, extra = {}) {
+    if (!isActiveStudent(student)) return;
+    const key = `${lesson.uuid}:${student.id}`;
+    const existing = lesson.student_marks?.[student.id] || null;
+    const type = extra.type !== undefined ? extra.type : existing?.type || null;
+    const comment = extra.comment !== undefined ? extra.comment : existing?.comment || "";
+    const hasPayload = !!mark || !!type || !!comment;
+    if (!hasPayload) {
+      if (existing) {
+        state.changes.set(key, { lesson, student, mark: null, kind: null, type: null, comment: "", existing, delete: true });
+      } else {
+        state.changes.delete(key);
+      }
+      return;
+    }
+    state.changes.set(key, {
+      lesson,
+      student,
+      mark: mark || null,
+      kind: mark ? kindForMark(mark) : null,
+      type: mark && SYMBOL_KINDS[mark] ? null : type || null,
+      comment: comment || "",
+      existing,
+      delete: false,
+    });
+  }
+
+  function stageFromPopover(mark) {
+    const p = state.popover;
+    if (!p) return;
+    const lesson = state.lessons.find((l) => l.uuid === p.lessonId);
+    const student = state.students.find((s) => s.id === p.studentId);
+    if (!lesson || !student) return;
+    const type = shadow.getElementById("pop-type")?.value || null;
+    const comment = shadow.getElementById("pop-comment")?.value || "";
+    stageMark(lesson, student, mark, { type, comment });
+    closePopover();
+    renderMain();
+  }
+
+  function savePopover() {
+    const p = state.popover;
+    if (!p) return;
+    const lesson = state.lessons.find((l) => l.uuid === p.lessonId);
+    const student = state.students.find((s) => s.id === p.studentId);
+    if (!lesson || !student) return;
+    const cur = effectiveMark(lesson, student);
+    const type = shadow.getElementById("pop-type")?.value || null;
+    const comment = shadow.getElementById("pop-comment")?.value || "";
+    stageMark(lesson, student, cur?.mark || "", { type, comment });
+    closePopover();
+    renderMain();
+  }
+
+  function deletePopoverMark() {
+    const p = state.popover;
+    if (!p) return;
+    const lesson = state.lessons.find((l) => l.uuid === p.lessonId);
+    const student = state.students.find((s) => s.id === p.studentId);
+    if (!lesson || !student) return;
+    stageMark(lesson, student, "", { type: null, comment: "" });
+    closePopover();
+    renderMain();
+  }
+
+  function bulkApply(forced) {
+    const value = forced !== undefined ? forced : shadow.getElementById("bulk-mark")?.value;
+    if (!value) return;
+    const students = visibleStudents();
+    for (const key of state.sel) {
+      const [lessonId, studentId] = key.split(":");
+      const lesson = state.lessons.find((l) => l.uuid === lessonId);
+      const student = students.find((s) => s.id === studentId) || state.students.find((s) => s.id === studentId);
+      if (!lesson || !student) continue;
+      if (value === "__clear") {
+        stageMark(lesson, student, "", { type: null, comment: "" });
+      } else {
+        const ex = lesson.student_marks?.[student.id];
+        stageMark(lesson, student, value, { type: ex?.type || null, comment: ex?.comment || "" });
+      }
+    }
+    state.sel.clear();
+    renderMain();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Сохранение отметок                                                 */
+  /* ------------------------------------------------------------------ */
+
+  function marksPayload(lesson) {
+    return Object.values(lesson.student_marks || {})
+      .filter((m) => m && (m.mark || m.comment || m.type))
+      .map((m) => ({
+        student: m.student_id,
+        comment: m.comment || "",
+        mark: m.mark || null,
+        kind: m.mark ? m.kind : null,
+        type: m.type || null,
+        uuid: "",
+      }));
+  }
+
+  async function applyMarkChange(ch) {
+    const base = `/education/journal/schools/${state.school.id}/lessons/${ch.lesson.uuid}/marks`;
+    let version = ch.existing?.dt_update;
+    if (ch.existing?.uuid && !version) {
+      try {
+        const detail = await loadLessonDetail(ch.lesson.uuid);
+        version = detail?.student_marks?.[ch.student.id]?.dt_update;
+      } catch {}
+    }
+    if (ch.delete) {
+      if (!ch.existing?.uuid) return { method: "DELETE", path: base, status: "skip" };
+      const path = `${base}/${ch.existing.uuid}/dt_update/${version || Date.now()}`;
+      await api(path, { method: "DELETE" });
+      return { method: "DELETE", path, status: 200 };
+    }
+    const body = {
+      uuid: ch.existing?.uuid || "",
+      student: ch.student.id,
+      comment: ch.comment || "",
+      kind: ch.kind || null,
+      mark: ch.mark || null,
+      type: ch.type || null,
+    };
+    if (ch.existing?.uuid) {
+      const path = `${base}/${ch.existing.uuid}/dt_update/${version || Date.now()}`;
+      await api(path, { method: "PUT", body });
+      return { method: "PUT", path, body, status: 200 };
+    }
+    await api(base, { method: "POST", body });
+    return { method: "POST", path: base, body, status: 200 };
+  }
+
+  function applyDryRunMark(ch) {
+    if (ch.delete) {
+      if (ch.lesson.student_marks) delete ch.lesson.student_marks[ch.student.id];
+      return;
+    }
+    if (!ch.lesson.student_marks) ch.lesson.student_marks = {};
+    ch.lesson.student_marks[ch.student.id] = {
+      ...(ch.lesson.student_marks[ch.student.id] || {}),
+      uuid: ch.existing?.uuid || `dry-${uid()}`,
+      dt_update: ch.existing?.dt_update || Date.now(),
+      student_id: ch.student.id,
+      mark: ch.mark,
+      kind: ch.kind,
+      type: ch.type,
+      comment: ch.comment,
+    };
+  }
+
+  async function saveJournalChanges() {
+    if (state.saving || !state.changes.size) return;
+    const entries = [...state.changes.entries()];
+    if (state.settings.confirmSave) {
+      const ok = await confirmDialog({
+        title: "Сохранить изменения?",
+        sub: `${entries.length} ${plural(entries.length, "изменение", "изменения", "изменений")} в журнале ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}.${state.settings.dryRun ? " Включён тестовый режим: на сервер ничего не уйдёт." : ""}`,
+        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить",
+      });
+      if (!ok) return;
+    }
+    state.saving = true;
+    renderSidebar();
+    renderMain();
+    let done = 0;
+    let fail = null;
+    for (const [key, ch] of entries) {
+      try {
+        if (state.settings.dryRun) {
+          applyDryRunMark(ch);
+          await audit({ method: ch.delete ? "DELETE" : ch.existing?.uuid ? "PUT" : "POST", path: `/marks/${ch.lesson.uuid}/${ch.student.id}`, body: { mark: ch.mark, kind: ch.kind, type: ch.type }, dryRun: true, status: "test" });
+          await sleep(35);
+        } else {
+          const info = await applyMarkChange(ch);
+          await audit({ ...info, dryRun: false, ok: true });
+        }
+        state.changes.delete(key);
+        done++;
+      } catch (err) {
+        fail = { ch, err };
+        await audit({ method: "POST", path: `/marks/${ch.lesson.uuid}`, body: { mark: ch.mark }, dryRun: state.settings.dryRun, error: err.message });
+        break;
+      }
+    }
+    state.saving = false;
+    if (!fail) {
+      state.sel.clear();
+      await reloadJournal();
+    }
+    renderSidebar();
+    renderMain();
+    if (fail) {
+      if (fail.err?.name === "AuthError") {
+        state.authError = true;
+        renderTopbar();
+        renderSidebar();
+        renderMain();
+      }
+      toast(`Не удалось сохранить: ${fail.err.message}`, "err");
+    } else {
+      toast(
+        state.settings.dryRun
+          ? `Тестовый режим: ${done} ${plural(done, "изменение", "изменения", "изменений")} не отправлено`
+          : `Сохранено: ${done}`,
+        state.settings.dryRun ? "" : "ok"
+      );
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Сохранение плана                                                   */
+  /* ------------------------------------------------------------------ */
+
+  async function loadLessonDetail(uuid) {
+    const a = state.active;
+    return api(`/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/lessons/${uuid}`);
+  }
+
+  async function saveLessonChanges() {
+    if (state.saving || !state.lessonChanges.size) return;
+    const entries = [...state.lessonChanges.entries()];
+    if (state.settings.confirmSave) {
+      const ok = await confirmDialog({
+        title: "Сохранить план уроков?",
+        sub: `${entries.length} ${plural(entries.length, "урок", "урока", "уроков")} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}.${state.settings.dryRun ? " Включён тестовый режим: на сервер ничего не уйдёт." : ""}`,
+        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить",
+      });
+      if (!ok) return;
+    }
+    state.saving = true;
+    renderMain();
+    let done = 0;
+    let fail = null;
+    for (const [lessonId, fields] of entries) {
+      const lesson = state.planLessons.find((l) => l.uuid === lessonId);
+      try {
+        if (state.settings.dryRun) {
+          if (lesson) Object.assign(lesson, fields);
+          await audit({ method: "PUT", path: `/lessons/${lessonId}`, body: fields, dryRun: true, status: "test" });
+          await sleep(35);
+        } else {
+          const detail = await loadLessonDetail(lessonId);
+          const body = {
+            uuid: detail.uuid,
+            type: fields.type !== undefined ? fields.type || null : detail.type,
+            topic: fields.topic !== undefined ? fields.topic : detail.topic || "",
+            comment: fields.comment !== undefined ? fields.comment : detail.comment || "",
+            homework: fields.homework !== undefined ? fields.homework : detail.homework || "",
+            message: fields.message !== undefined ? fields.message : detail.message || "",
+            marks: marksPayload(detail),
+            homework_attachments: (detail.homework_attachments || []).map((x) => ({ uuid: x.uuid })),
+            homework_links: (detail.homework_links || []).map((x) => ({ link: x.link })),
+            homework_target_id: fields.homework_target_id !== undefined ? fields.homework_target_id || null : detail.homework_target_id,
+            number: fields.number !== undefined ? Number(fields.number) || detail.number : detail.number,
+          };
+          await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/lessons/${lessonId}/dt_update/${detail.dt_update}`, { method: "PUT", body });
+          await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, body, dryRun: false, ok: true });
+          if (lesson) Object.assign(lesson, fields);
+        }
+        state.lessonChanges.delete(lessonId);
+        done++;
+      } catch (err) {
+        fail = { lessonId, err };
+        await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, error: err.message, dryRun: state.settings.dryRun });
+        break;
+      }
+    }
+    state.saving = false;
+    if (!fail) await reloadJournal();
+    renderMain();
+    if (fail) {
+      if (fail.err?.name === "AuthError") {
+        state.authError = true;
+        renderTopbar();
+        renderSidebar();
+        renderMain();
+      }
+      toast(`Не удалось сохранить урок: ${fail.err.message}`, "err");
+    } else {
+      toast(state.settings.dryRun ? `Тестовый режим: ${done} ${plural(done, "урок", "урока", "уроков")} не отправлено` : `Сохранено уроков: ${done}`, state.settings.dryRun ? "" : "ok");
+    }
+  }
+
+  function saveDrawer() {
+    const d = state.drawer;
+    if (!d) return;
+    const l = state.planLessons.find((x) => x.uuid === d.lessonId);
+    if (!l) return;
+    const fields = {
+      topic: shadow.getElementById("dr-topic")?.value ?? "",
+      homework: shadow.getElementById("dr-homework")?.value ?? "",
+      homework_target_id: shadow.getElementById("dr-target")?.value || null,
+      number: Number(shadow.getElementById("dr-number")?.value) || l.number,      type: shadow.getElementById("dr-type")?.value || null,
+      comment: shadow.getElementById("dr-comment")?.value ?? "",
+      message: shadow.getElementById("dr-message")?.value ?? "",
+    };
+    const prev = state.lessonChanges.get(l.uuid) || {};
+    state.lessonChanges.set(l.uuid, { ...prev, ...fields });
+    closeDrawer();
+    renderMain();
+  }
+
+  function openBulkPlanModal() {
+    const a = state.active;
+    state.modal = {
+      title: "Массовое заполнение плана",
+      sub: `${a?.classLabel || ""} · ${a?.subjectName || ""}. Каждая строка — один урок.`,
+      okLabel: "Применить",
+      body: `
+        <div class="field">
+          <label>К каким урокам применить</label>
+          <select class="select" id="bulk-mode" style="width:100%">
+            <option value="empty">Только уроки без темы</option>
+            <option value="all">Все уроки по порядку</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Тема урока <span class="muted">[Tab]</span> Домашнее задание</label>
+          <textarea class="inp" id="bulk-text" rows="10" placeholder="Квадратные корни и их свойства	§6: №1.401; №1.390
+Равнобедренная трапеция	§11; №150"></textarea>
+        </div>
+        <p class="sub" style="margin:8px 0 0">Строки применяются по порядку. Пустые строки пропускаются. Чтобы не менять домашнее задание, оставьте вторую колонку пустой.</p>
+      `,
+      onOk: applyBulkPlan,
+    };
+    renderModal();
+  }
+
+  function applyBulkPlan() {
+    const mode = shadow.getElementById("bulk-mode")?.value || "empty";
+    const text = shadow.getElementById("bulk-text")?.value || "";
+    const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim());
+    const targets = state.planLessons.filter((l) => (mode === "all" ? true : !((state.lessonChanges.get(l.uuid)?.topic ?? l.topic) || "")));
+    if (!lines.length) {
+      toast("Вставьте хотя бы одну строку", "err");
+      return;
+    }
+    if (!targets.length) {
+      toast("Нет уроков для заполнения", "err");
+      return;
+    }
+    lines.slice(0, targets.length).forEach((line, i) => {
+      const [topic, homework] = line.split("\t");
+      const l = targets[i];
+      const prev = state.lessonChanges.get(l.uuid) || {};
+      state.lessonChanges.set(l.uuid, {
+        ...prev,
+        topic: (topic || "").trim(),
+        ...(homework !== undefined ? { homework: homework.trim() } : {}),
+      });
+    });
+    closeModal();
+    renderMain();
+    toast(`Заполнено ${Math.min(lines.length, targets.length)} ${plural(Math.min(lines.length, targets.length), "урок", "урока", "уроков")}`);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Итоговые отметки                                                   */
+  /* ------------------------------------------------------------------ */
+
+  function openFinalPopover(el) {
+    const studentId = el.dataset.s;
+    const period = el.dataset.p;
+    const r = el.getBoundingClientRect();
+    state.popover = { type: "final", studentId, period, x: r.left, y: r.bottom };
+    renderPopover();
+  }
+
+  function stageFinal(studentId, period, mark) {
+    const key = `${studentId}:${period}`;
+    const existing = finalExisting(studentId, period);
+    if (!mark) {
+      if (existing) state.finalChanges.set(key, { studentId, period, mark: null, kind: null, existing, delete: true });
+      else state.finalChanges.delete(key);
+      return;
+    }
+    state.finalChanges.set(key, { studentId, period, mark, kind: kindForMark(mark), existing, delete: false });
+  }
+
+  function pickFinal(mark) {
+    const p = state.popover;
+    if (!p || p.type !== "final") return;
+    stageFinal(p.studentId, p.period, mark);
+    closePopover();
+    renderMain();
+  }
+
+  function clearFinal() {
+    const p = state.popover;
+    if (!p || p.type !== "final") return;
+    stageFinal(p.studentId, p.period, "");
+    closePopover();
+    renderMain();
+  }
+
+  async function saveFinalChanges() {
+    if (state.saving || !state.finalChanges.size) return;
+    const periods = [...new Set([...state.finalChanges.keys()].map((k) => k.split(":")[1]))];
+    if (state.settings.confirmSave) {
+      const ok = await confirmDialog({
+        title: "Сохранить итоговые?",
+        sub: `Периоды: ${periods.map(periodLabel).join(", ")}.${state.settings.dryRun ? " Включён тестовый режим." : ""}`,
+        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить",
+      });
+      if (!ok) return;
+    }
+    state.saving = true;
+    renderMain();
+    let done = 0;
+    let fail = null;
+    for (const period of periods) {
+      try {
+        const items = state.students.filter(isActiveStudent).map((s) => {
+          const ex = finalExisting(s.id, period);
+          const ch = state.finalChanges.get(`${s.id}:${period}`);
+          const mark = ch ? (ch.delete ? null : ch.mark) : ex?.mark || null;
+          const kind = ch ? (ch.delete ? null : ch.kind) : ex?.kind || null;
+          return { uuid: ex?.uuid || "", student: s.id, kind: mark ? kind || kindForMark(mark) : null, mark: mark || null, author: "" };
+        });
+        if (state.settings.dryRun) {
+          for (const it of items) {
+            if (!state.finalMarks[it.student]) state.finalMarks[it.student] = [];
+            const arr = state.finalMarks[it.student];
+            const idx = arr.findIndex((m) => m.type === period);
+            if (!it.mark) {
+              if (idx >= 0) arr.splice(idx, 1);
+            } else if (idx >= 0) {
+              arr[idx] = { ...arr[idx], ...it, type: period };
+            } else {
+              arr.push({ ...it, uuid: `dry-${uid()}`, type: period, subject_id: state.active.subjectId });
+            }
+          }
+          await audit({ method: "POST", path: `/final_marks/${period}`, dryRun: true, status: "test" });
+          await sleep(35);
+        } else {
+          await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, {
+            method: "POST",
+            body: { type: period, final_mark_input_without_types: items, group_id: state.active.groupId },
+          });
+          await audit({ method: "POST", path: `/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, body: { type: period }, dryRun: false, ok: true });
+        }
+        for (const key of [...state.finalChanges.keys()]) {
+          if (key.endsWith(`:${period}`)) state.finalChanges.delete(key);
+        }
+        done++;
+      } catch (err) {
+        fail = err;
+        break;
+      }
+    }
+    state.saving = false;
+    if (!fail) await reloadJournal();
+    renderMain();
+    if (fail) {
+      if (fail.name === "AuthError") {
+        state.authError = true;
+        renderTopbar();
+        renderSidebar();
+        renderMain();
+      }
+      toast(`Не удалось сохранить итоговые: ${fail.message}`, "err");
+    } else {
+      toast(state.settings.dryRun ? `Тестовый режим: ${done} ${plural(done, "период", "периода", "периодов")} не отправлено` : `Итоговые сохранены: ${done}`, state.settings.dryRun ? "" : "ok");
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Настройки / журнал действий                                        */
+  /* ------------------------------------------------------------------ */
+
+  function exportAudit() {
+    try {
+      const blob = new Blob([JSON.stringify(state.audit, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `es-plus-audit-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast("Журнал действий выгружен", "ok");
+    } catch (e) {
+      toast("Не удалось выгрузить журнал", "err");
+    }
+  }
+
+  async function clearAudit() {
+    state.audit = [];
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) await chrome.storage.local.remove(AUDIT_KEY);
+    } catch {}
+    renderMain();
+    toast("Журнал действий очищен");
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Обновление                                                         */
+  /* ------------------------------------------------------------------ */
+
+  async function reloadAll() {
+    if (!token()) {
+      state.authError = true;
+      state.loading = false;
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+      return;
+    }
+    state.authError = false;
+    state.loading = true;
+    state.booted = false;
+    state.error = null;
+    renderMain();
+    await loadMeta(true);
+    if (state.active) await loadAssignment(state.active);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Горячие клавиши в журнале                                          */
+  /* ------------------------------------------------------------------ */
+
+  function onGridKey(e) {
+    if (!state.open || state.view !== "journal" || state.popover || state.modal || state.drawer) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || document.activeElement?.isContentEditable) return;
+    const students = visibleStudents();
+    const lessons = state.lessons;
+    if (!state.focus || !students[state.focus.r] || !lessons[state.focus.c]) return;
+    const lesson = lessons[state.focus.c];
+    const student = students[state.focus.r];
+    if (!isActiveStudent(student)) return;
+    if (/^[1-9]$/.test(e.key)) {
+      e.preventDefault();
+      stageMark(lesson, student, e.key);
+      renderMain();
+      return;
+    }
+    if (e.key === "н" || e.key === "Н" || e.key === "n" || e.key === "N") {
+      e.preventDefault();
+      stageMark(lesson, student, "н");
+      renderMain();
+      return;
+    }
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      stageMark(lesson, student, "", { type: null, comment: "" });
+      renderMain();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const el = shadow.querySelector(`.cell[data-l="${lesson.uuid}"][data-s="${student.id}"]`);
+      if (el) onCellClick(el, e);
+      return;
+    }
+    const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    if (moves[e.key]) {
+      e.preventDefault();
+      const [dr, dc] = moves[e.key];
+      state.focus = {
+        r: Math.max(0, Math.min(students.length - 1, state.focus.r + dr)),
+        c: Math.max(0, Math.min(lessons.length - 1, state.focus.c + dc)),
+      };
+      state.sel = new Set([`${lessons[state.focus.c].uuid}:${students[state.focus.r].id}`]);
+      renderMain();
+      const el = shadow.querySelector(`.cell[data-l="${lessons[state.focus.c].uuid}"][data-s="${students[state.focus.r].id}"]`);
+      el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Инициализация                                                      */
+  /* ------------------------------------------------------------------ */
+
+  async function init() {
+    await loadAudit();
+    mount();
+    hookEvents();
+    const fab = shadow.querySelector("#fab");
+    if (fab) fab.classList.toggle("live", !!token());
+  }
+
+  init();
+})();

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>Электронная школа+</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      width: 300px; margin: 0; padding: 18px;
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      color: #1a1c28; background: #f7f8fc;
+    }
+    .logo { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .mark {
+      width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
+      background: linear-gradient(135deg, #5b4bff, #8b5cf6); color: #fff;
+      font-weight: 800; font-size: 16px; letter-spacing: -.5px;
+      box-shadow: 0 6px 16px rgba(91, 75, 255, .32);
+    }
+    h1 { font-size: 15px; margin: 0; letter-spacing: -.2px; }
+    p { margin: 0 0 12px; color: #5b6072; }
+    .status {
+      display: flex; align-items: center; gap: 8px;
+      background: #fff; border: 1px solid #e6e8f2; border-radius: 12px;
+      padding: 10px 12px; margin-bottom: 12px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #c3c7d6; flex: none; }
+    .dot.ok { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .14); }
+    .dot.err { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .14); }
+    .status b { display: block; font-size: 13px; }
+    .status span { color: #6b7080; font-size: 12px; }
+    button {
+      width: 100%; border: 0; border-radius: 11px; padding: 11px 14px;
+      font: inherit; font-weight: 650; cursor: pointer;
+      background: linear-gradient(135deg, #5b4bff, #7c5cff); color: #fff;
+      box-shadow: 0 8px 18px rgba(91, 75, 255, .25);
+    }
+    button.ghost { background: #fff; color: #353a4d; border: 1px solid #e0e3ef; box-shadow: none; margin-top: 8px; }
+    button:active { transform: translateY(1px); }
+    .hint { margin-top: 12px; color: #7a7f90; font-size: 11.5px; }
+    kbd {
+      font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: #eceefa; border: 1px solid #dcdfef; border-bottom-width: 2px;
+      border-radius: 6px; padding: 1px 6px; color: #4a4f63;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; }
+      body { background: #12141c; color: #e9ebf3; }
+      p, .hint { color: #9299ad; }
+      .status { background: #191c27; border-color: #272b3a; }
+      .status span { color: #9299ad; }
+      button.ghost { background: #191c27; border-color: #2a2e3e; color: #dfe3ef; }
+      kbd { background: #1d2130; border-color: #2c3142; color: #b9bfd2; }
+    }
+  </style>
+</head>
+<body>
+  <div class="logo">
+    <div class="mark"><img src="icons/icon48.png" alt="" width="38" height="38"></div>
+    <div>
+      <h1>Электронная школа+</h1>
+      <p style="margin:0">Быстрый журнал для учителя</p>
+    </div>
+  </div>
+
+  <div class="status">
+    <span class="dot" id="dot"></span>
+    <div>
+      <b id="statusTitle">Проверяем вход…</b>
+      <span id="statusText">Откройте журнал на staff.e-schools.by</span>
+    </div>
+  </div>
+
+  <button id="open">Открыть журнал</button>
+  <button class="ghost" id="login">Войти на e-schools.by</button>
+
+  <div class="hint">
+    В журнале нажмите <kbd>Alt</kbd> + <kbd>E</kbd> или кнопку <b>ЭШ+</b> в правом нижнем углу.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
