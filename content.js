@@ -1,8 +1,7 @@
 /* ============================================================================
    Электронная школа+ — быстрый журнал для учителя
    Расширение Chrome (MV3). Работает поверх staff.e-schools.by в Shadow DOM.
-   Данные школы не отправляет на сторонние серверы. Пароль не хранит.
-   Проверка обновлений обращается только к api.github.com.
+   Ничего не отправляет на сторонние серверы. Пароль не хранит.
    ========================================================================== */
 (() => {
   "use strict";
@@ -18,8 +17,6 @@
   const STORE = "es-plus.v1";
   const SETTINGS_KEY = "esplus.settings";
   const AUDIT_KEY = "esplus.audit";
-  const UPDATE_REPO = "morkxdddd/e-schools-by-fix";
-  const UPDATE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
 
   const QUARTERS = [
     { id: "FIRST_QUARTER", label: "1 четверть" },
@@ -93,35 +90,6 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
-
-  function appVersion() {
-    try {
-      return globalThis.chrome?.runtime?.getManifest?.().version || "0.0.0";
-    } catch {
-      return "0.0.0";
-    }
-  }
-
-  function versionParts(value) {
-    return String(value || "")
-      .trim()
-      .replace(/^v/i, "")
-      .split(/[.+-]/)
-      .slice(0, 3)
-      .map((part) => {
-        const n = Number.parseInt(part, 10);
-        return Number.isFinite(n) ? n : 0;
-      });
-  }
-
-  function compareVersions(a, b) {
-    const pa = versionParts(a);
-    const pb = versionParts(b);
-    for (let i = 0; i < 3; i++) {
-      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-    }
-    return 0;
-  }
 
   function fmtDate(ts) {
     if (!ts) return "";
@@ -363,9 +331,6 @@
     toast: null,
     audit: [],
     loginPoll: null,
-    update: null,
-    updateChecking: false,
-    updateError: null,
     sel: new Set(),
     anchor: null,
     lastError: null,
@@ -2118,108 +2083,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Настройки                                                          */
   /* ------------------------------------------------------------------ */
 
-  function renderUpdateStatus() {
-    if (state.updateError) {
-      return `<div class="pill warn" style="margin-top:10px;white-space:normal">${ic("alert", 12)} ${esc(state.updateError)}</div>`;
-    }
-    if (!state.update) {
-      return `<div class="muted" style="margin-top:10px">Нажмите «Проверить обновления», чтобы узнать о новой версии.</div>`;
-    }
-    const u = state.update;
-    const cmp = compareVersions(u.latest, u.current);
-    if (cmp > 0) {
-      return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
-          <span class="pill warn">Доступна версия ${esc(u.latest)}</span>
-          ${u.publishedAt ? `<span class="muted">от ${esc(new Date(u.publishedAt).toLocaleDateString("ru-RU"))}</span>` : ""}
-          <a class="btn" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">${ic("download", 14)} Открыть на GitHub</a>
-        </div>
-        ${u.notes ? `<div class="muted" style="margin-top:8px;white-space:pre-wrap;max-height:130px;overflow:auto">${esc(u.notes)}</div>` : ""}`;
-    }
-    if (cmp < 0) {
-      return `<div class="pill ok" style="margin-top:10px">У вас версия новее последнего релиза (${esc(u.latest)})</div>`;
-    }
-    return `<div class="pill ok" style="margin-top:10px">${ic("check", 12)} Установлена последняя версия</div>`;
-  }
-
-  async function repoManifestVersion(signal) {
-    try {
-      const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/contents/manifest.json`, {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        cache: "no-store",
-        signal,
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const raw = atob(String(data.content || "").replace(/\s+/g, ""));
-      const match = raw.match(/"version"\s*:\s*"([^"]+)"/);
-      if (!match) return null;
-      return {
-        latest: match[1],
-        url: `https://github.com/${UPDATE_REPO}`,
-        name: "",
-        notes: "Опубликованных релизов пока нет. Показана версия из manifest.json в ветке по умолчанию.",
-        publishedAt: "",
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  async function checkUpdates() {
-    if (state.updateChecking) return;
-    state.updateChecking = true;
-    state.updateError = null;
-    renderMain();
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
-    try {
-      const res = await fetch(UPDATE_API, {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        cache: "no-store",
-        signal: ctrl.signal,
-      });
-      if (!res.ok) {
-        if (res.status === 404) {
-          const fallback = await repoManifestVersion(ctrl.signal);
-          if (!fallback) throw new Error("У репозитория пока нет релизов и не удалось прочитать manifest.json");
-          state.update = { current: appVersion(), ...fallback, checkedAt: Date.now() };
-          return;
-        }
-        if (res.status === 403) throw new Error("GitHub временно ограничил частоту запросов");
-        throw new Error(`GitHub ответил с кодом ${res.status}`);
-      }
-      const data = await res.json();
-      const latest = String(data.tag_name || data.name || "").replace(/^v/i, "").trim();
-      if (!latest) throw new Error("В ответе GitHub нет номера версии");
-      const url = /^https:\/\/github\.com\//.test(String(data.html_url || ""))
-        ? data.html_url
-        : `https://github.com/${UPDATE_REPO}/releases`;
-      state.update = {
-        current: appVersion(),
-        latest,
-        url,
-        name: String(data.name || ""),
-        notes: String(data.body || "").slice(0, 900),
-        publishedAt: data.published_at || "",
-        checkedAt: Date.now(),
-      };
-    } catch (err) {
-      state.updateError = err?.name === "AbortError"
-        ? "GitHub не ответил за 10 секунд"
-        : (err?.message || "Не удалось проверить обновления");
-    } finally {
-      clearTimeout(timer);
-      state.updateChecking = false;
-      renderMain();
-    }
-  }
-
   function renderSettingsView() {
     const me = state.me;
     const exp = tokenExpiry();
@@ -2263,16 +2126,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               <option value="dark" ${state.settings.theme === "dark" ? "selected" : ""}>Тёмная</option>
             </select>
           </div>
-        </div>
-
-        <div class="panel" style="grid-column:1/-1">
-          <h3>Обновления</h3>
-          <p class="sub">Проверка новых версий на GitHub. Расширение не скачивает и не заменяет свои файлы автоматически.</p>
-          <div class="switch">
-            <div class="txt"><b>Версия ${esc(appVersion())}</b><span>${state.updateChecking ? "Проверяю GitHub…" : state.update ? "Проверено " + new Date(state.update.checkedAt).toLocaleString("ru-RU") : "Проверка ещё не выполнялась"}</span></div>
-            <button class="btn" data-act="check-update" ${state.updateChecking ? "disabled" : ""}>${ic("refresh", 14)} ${state.updateChecking ? "Проверяю…" : "Проверить обновления"}</button>
-          </div>
-          ${renderUpdateStatus()}
         </div>
 
         <div class="panel" style="grid-column:1/-1">
@@ -2573,9 +2426,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         renderMain();
         break;
       }
-      case "check-update":
-        checkUpdates();
-        break;
       case "export-audit":
         exportAudit();
         break;
