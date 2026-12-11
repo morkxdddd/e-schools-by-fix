@@ -1054,7 +1054,44 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       default:
         content = renderDashboardView();
     }
+    const scroll = captureScroll(main);
     main.innerHTML = content;
+    restoreScroll(scroll);
+  }
+
+  function captureScroll(main) {
+    const grid = shadow.getElementById("grid-wrap");
+    const tbl = shadow.querySelector(".tbl-wrap");
+    return {
+      mainTop: main.scrollTop || 0,
+      mainLeft: main.scrollLeft || 0,
+      gridTop: grid?.scrollTop || 0,
+      gridLeft: grid?.scrollLeft || 0,
+      tblTop: tbl?.scrollTop || 0,
+      tblLeft: tbl?.scrollLeft || 0,
+    };
+  }
+
+  function restoreScroll(scroll) {
+    const main = shadow.getElementById("main");
+    if (main) {
+      main.scrollTop = scroll.mainTop;
+      main.scrollLeft = scroll.mainLeft;
+    }
+    const grid = shadow.getElementById("grid-wrap");
+    if (grid) {
+      grid.scrollTop = scroll.gridTop;
+      grid.scrollLeft = scroll.gridLeft;
+    }
+    const tbl = shadow.querySelector(".tbl-wrap");
+    if (tbl) {
+      tbl.scrollTop = scroll.tblTop;
+      tbl.scrollLeft = scroll.tblLeft;
+    }
+  }
+
+  function resetScroll() {
+    restoreScroll({ mainTop: 0, mainLeft: 0, gridTop: 0, gridLeft: 0, tblTop: 0, tblLeft: 0 });
   }
 
   function setView(view) {
@@ -1241,6 +1278,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.lessonChanges.clear();
     state.finalChanges.clear();
     state.sel.clear();
+    resetScroll();
     renderSidebar();
     renderMain();
     try {
