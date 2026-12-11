@@ -133,6 +133,19 @@ GET /institution/schools/{school}/students/{profile_id}
 `14.06.2009`), `gender`, `health_group`, `dt_from`, `dt_to`,
 `dates_change_log`.
 
+## Успеваемость ученика
+
+Готового endpoint успеваемости нет. Вкладка «Успеваемость» собирает данные
+на клиенте:
+
+1. `POST /education/planning/schools/{school}/classes/by_students` — классы ученика;
+2. `GET /education/planning/classes/{class}/educational_subjects` — предметы и группы;
+3. `GET /education/journal/schools/{school}/classes/{class}/subjects/{subject}/lessons/whole?quarter={q}&group_id={group}`
+   — уроки; отметка ученика берётся из `lessons[].student_marks[studentId]`.
+
+Для предмета с несколькими группами запросы выполняются по каждой группе,
+результаты объединяются по `lesson.uuid` и сортируются по `start_ts`.
+
 ## Отметки
 
 Создание:

@@ -352,6 +352,7 @@
     studentsSearchTimer: null,
     studentsLoading: false,
     studentsError: null,
+    perf: null,
     cards: {},
     active: null,
     students: [],
@@ -774,6 +775,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .modal .field { margin-top: 12px; }
 .modal .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
 .modal .field .inp, .modal .field textarea { width: 100%; }
+.modal-tabs { display: flex; gap: 6px; margin: 4px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.perf-matrix-wrap { overflow: auto; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; max-height: 56vh; }
+.perf-matrix-full { max-height: calc(100vh - 250px); min-height: 240px; }
+.perf-matrix-full .perf-subject { min-width: 220px; max-width: 320px; }
+.perf-matrix-full .perf-cell { min-width: 48px; }
+.perf-matrix { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12px; }
+.perf-matrix th, .perf-matrix td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.perf-matrix thead th { position: sticky; top: 0; z-index: 2; background: var(--surface2); font-weight: 650; color: var(--muted); }
+.perf-matrix .perf-subject { position: sticky; left: 0; z-index: 1; min-width: 170px; max-width: 230px; text-align: left; white-space: normal; background: var(--surface); vertical-align: top; }
+.perf-matrix thead .perf-subject { z-index: 3; background: var(--surface2); }
+.perf-matrix tbody .perf-subject b { display: block; font-size: 12.5px; font-weight: 700; }
+.perf-matrix tbody .perf-subject .muted { display: block; font-size: 10.5px; line-height: 1.3; }
+.perf-matrix tbody tr:last-child th, .perf-matrix tbody tr:last-child td { border-bottom: 0; }
+.perf-cell { min-width: 44px; }
+.perf-cell-marks { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.perf-matrix .chip { min-width: 22px; height: 22px; padding: 0 4px; border-radius: 7px; font-size: 11px; }
 
 .drawer-back { position: fixed; inset: 0; z-index: 42; background: rgba(10, 12, 22, .32); pointer-events: auto; }
 .drawer {
@@ -1108,7 +1125,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
       <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
-      ${state.headTeacher ? `<button class="nav-item ${state.view === "students" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
+      ${state.headTeacher ? `<button class="nav-item ${state.view === "students" || state.view === "student-perf" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
       <div class="nav-label">Мои классы</div>
       <div id="class-list">
         ${list.length
@@ -1169,6 +1186,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "students":
         content = renderStudentsView();
         break;
+      case "student-perf":
+        content = renderStudentPerformanceView();
+        break;
       case "settings":
         content = renderSettingsView();
         break;
@@ -1217,6 +1237,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function setView(view) {
     state.view = view;
+    if (view !== "student-perf") state.perf = null;
     state.popover = null;
     state.modal = null;
     state.drawer = null;
@@ -1812,7 +1833,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
                   <td>${esc(classLabels(s.classes))}</td>
                   <td>${esc(dateLabel(s.birthdate))}</td>
                   <td><span class="pill">${esc(statusLabel(s.status))}</span></td>
-                  <td style="text-align:right"><button class="btn sm" data-act="open-student" data-id="${esc(s.profile_id)}">Карточка</button></td>
+                  <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-act="open-student" data-id="${esc(s.profile_id)}">Карточка</button> <button class="btn sm" data-act="open-student-perf" data-id="${esc(s.profile_id)}">Успеваемость</button></td>
                 </tr>`).join("")}
             </tbody>
           </table>
@@ -1963,14 +1984,70 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     loadStudentsPage(0);
   }
 
+  function openStudentPerformance(profileId) {
+    const row = state.studentsRows.find((s) => s.profile_id === profileId);
+    if (!row) return;
+    const perf = {
+      kind: "student-perf",
+      studentId: profileId,
+      student: row,
+      classes: row.classes || [],
+      quarter: state.quarter || state.quarters[0]?.id || "FIRST_QUARTER",
+      perfCache: {},
+      perfLoading: false,
+      perfError: null,
+    };
+    state.perf = perf;
+    setView("student-perf");
+    loadStudentPerformance(perf, perf.quarter);
+  }
+
+  function refreshStudentPerformance() {
+    const perf = state.perf;
+    if (!perf) return;
+    perf.perfCache = {};
+    perf.perfError = null;
+    perf.perfLoading = false;
+    loadStudentPerformance(perf, perf.quarter);
+  }
+
+  function renderStudentPerformanceView() {
+    const perf = state.perf;
+    if (!perf?.student) {
+      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ученик не выбран</h3><p class="muted" style="margin:0">Вернитесь к списку учеников.</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="students">К списку учеников</button></div></div>`;
+    }
+    const classes = classLabels(perf.classes);
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <button class="btn sm" data-act="view" data-view="students" style="margin-bottom:8px">← Ученики</button>
+          <h2>${esc(studentCardName(perf.student))}</h2>
+          <p>${classes !== "—" ? `${esc(classes)} · ` : ""}успеваемость за учебный год</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" data-act="refresh-perf" ${perf.perfLoading ? "disabled" : ""}>${ic("refresh", 15)} Обновить</button>
+        </div>
+      </div>
+      ${renderStudentPerformance(perf, true)}
+    `;
+  }
+
   async function openStudentCard(profileId) {
     const row = state.studentsRows.find((s) => s.profile_id === profileId);
     if (!row) return;
     state.modal = {
+      kind: "student",
       studentId: profileId,
+      student: null,
+      classes: row.classes,
+      tab: "info",
+      quarter: state.quarter || state.quarters[0]?.id || "FIRST_QUARTER",
+      perfCache: {},
+      perfLoading: false,
+      perfError: null,
+      loadError: null,
       title: "Карточка обучающегося",
       sub: studentCardName(row),
-      body: `<div class="empty"><p class="muted" style="margin:0">Загружаем карточку…</p></div>`,
       cancelLabel: "Закрыть",
     };
     renderModal();
@@ -1979,15 +2056,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (state.modal?.studentId !== profileId) return;
       state.modal = {
         ...state.modal,
+        student: s,
         title: studentCardName(s),
         sub: `${classLabels(row.classes)} · ${statusLabel(s.status)}`,
-        body: renderStudentCardBody(s, row.classes),
       };
     } catch (e) {
       if (state.modal?.studentId !== profileId) return;
       state.modal = {
         ...state.modal,
-        body: `<div class="empty"><p class="muted" style="margin:0">${esc(e?.message || "Не удалось загрузить карточку")}</p></div>`,
+        loadError: e?.message || "Не удалось загрузить карточку",
       };
     }
     renderModal();
@@ -2021,6 +2098,174 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return `<div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px;font-size:12.5px;line-height:1.45">
       ${rows.map(([k, v]) => `<div class="muted">${esc(k)}</div><div>${esc(v || "—")}</div>`).join("")}
     </div>`;
+  }
+
+  function renderStudentModal(m) {
+    if (m.loadError) {
+      return `<div class="empty"><p class="muted" style="margin:0">${esc(m.loadError)}</p></div>`;
+    }
+    if (!m.student) {
+      return `<div class="empty"><p class="muted" style="margin:0">Загружаем карточку…</p></div>`;
+    }
+    const tab = m.tab === "perf" ? "perf" : "info";
+    return `<div class="modal-tabs">
+        <button class="btn sm ${tab === "info" ? "primary" : ""}" data-act="student-tab" data-tab="info">Общая информация</button>
+        <button class="btn sm ${tab === "perf" ? "primary" : ""}" data-act="student-tab" data-tab="perf">Успеваемость</button>
+      </div>
+      ${tab === "perf" ? renderStudentPerformance(m) : renderStudentCardBody(m.student, m.classes)}`;
+  }
+
+  function renderStudentPerformance(m, full = false) {
+    const quarter = state.quarters.find((q) => q.id === m.quarter) || state.quarters[0];
+    const cache = m.perfCache?.[m.quarter];
+    const select = state.quarters.length
+      ? `<select class="select" data-act="student-quarter" style="width:auto;min-width:150px">
+          ${state.quarters.map((q) => `<option value="${esc(q.id)}" ${q.id === m.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("")}
+        </select>`
+      : `<span class="muted">Четверти не найдены</span>`;
+    let content = "";
+    if (m.perfError) {
+      content = `<div class="empty"><p class="muted" style="margin:0">${esc(m.perfError)}</p><div style="margin-top:10px"><button class="btn sm" data-act="student-quarter" data-quarter="${esc(m.quarter)}">Повторить</button></div></div>`;
+    } else if (m.perfLoading || !cache) {
+      content = `<div class="empty"><p class="muted" style="margin:0">Загружаем отметки${quarter ? ` за ${esc(quarter.label.toLowerCase())}` : ""}…</p></div>`;
+    } else {
+      const subjects = cache.subjects || [];
+      const marks = subjects.flatMap((s) => s.marks || []);
+      const average = avgOf(marks.map((x) => x.mark));
+      content = `<div class="muted" style="margin-bottom:8px">${subjects.length} ${plural(subjects.length, "предмет", "предмета", "предметов")} · ${marks.length} ${plural(marks.length, "отметка", "отметки", "отметок")}${average ? ` · средний ${esc(average)}` : ""}</div>
+        ${subjects.length ? renderStudentPerfMatrix(subjects, full) : `<div class="empty"><p class="muted" style="margin:0">Для этого ученика не найдены предметы.</p></div>`}`;
+    }
+    return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0 12px">
+        <span class="muted">Четверть</span>${select}
+      </div>${content}`;
+  }
+
+  function perfDateKey(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function renderStudentPerfMatrix(subjects, full = false) {
+    const dateMap = new Map();
+    for (const s of subjects) {
+      for (const x of s.marks || []) {
+        const key = perfDateKey(x.date);
+        if (key && !dateMap.has(key)) dateMap.set(key, x.date);
+      }
+    }
+    const dates = [...dateMap.entries()]
+      .map(([key, date]) => ({ key, date }))
+      .sort((a, b) => a.date - b.date);
+    const columns = dates.length ? dates : [{ key: "none", date: null }];
+    const head = columns.map((d) => `<th title="${d.date ? esc(fmtDate(d.date)) : ""}">${d.date ? fmtDay(d.date) : "Отметки"}</th>`).join("");
+    const body = subjects.map((s) => {
+      const byDate = new Map();
+      for (const x of s.marks || []) {
+        const key = perfDateKey(x.date);
+        if (!key) continue;
+        if (!byDate.has(key)) byDate.set(key, []);
+        byDate.get(key).push(x);
+      }
+      const cells = s.error
+        ? `<td class="perf-cell" colspan="${columns.length}"><span class="muted">Ошибка: ${esc(s.error)}</span></td>`
+        : columns.map((d) => {
+          const list = dates.length ? byDate.get(d.key) || [] : [];
+          if (!list.length) return `<td class="perf-cell muted">—</td>`;
+          const title = list
+            .map((x) => [fmtDate(x.date), x.lesson?.topic, x.mark?.comment, x.mark?.type].filter(Boolean).join(" · "))
+            .join("\n");
+          return `<td class="perf-cell" title="${esc(title)}"><div class="perf-cell-marks">${list
+            .map((x) => `<span class="chip ${toneForMark(x.mark?.mark)}">${esc(x.mark?.mark || "")}</span>`)
+            .join("")}</div></td>`;
+        }).join("");
+      return `<tr><th class="perf-subject"><b>${esc(s.name)}</b>${s.teacher ? `<span class="muted">${esc(s.teacher)}</span>` : ""}${s.classLabel ? `<span class="muted">${esc(s.classLabel)}</span>` : ""}</th>${cells}</tr>`;
+    }).join("");
+    return `<div class="perf-matrix-wrap${full ? " perf-matrix-full" : ""}"><table class="perf-matrix">
+      <thead><tr><th class="perf-subject">Предмет</th>${head}</tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+  }
+
+  function perfTargetActive(m) {
+    return !!m && (state.modal === m || state.perf === m);
+  }
+
+  function renderPerfTarget(m) {
+    if (state.modal === m) renderModal();
+    else if (state.perf === m) renderMain();
+  }
+
+  async function loadStudentPerformance(m, quarter) {
+    if (!m || !perfTargetActive(m) || !m.student) return;
+    m.quarter = quarter || m.quarter;
+    if (m.perfLoading) return;
+    if (m.perfCache?.[m.quarter]) {
+      m.perfError = null;
+      renderPerfTarget(m);
+      return;
+    }
+    const studentId = m.studentId;
+    m.perfLoading = true;
+    m.perfError = null;
+    renderPerfTarget(m);
+    try {
+      const classes = (m.classes || []).filter((c) => !c.dt_disbanded);
+      const scope = classes.length ? classes : (m.classes || []);
+      const defs = [];
+      for (const cls of scope) {
+        const subs = await api(`/education/planning/classes/${cls.uuid}/educational_subjects`);
+        for (const sub of Array.isArray(subs) ? subs : []) {
+          const templates = Array.isArray(sub.templates) ? sub.templates : [];
+          const groups = [...new Set(templates.map((t) => t.study_group?.uuid).filter(Boolean))];
+          if (!groups.length) groups.push(cls.uuid);
+          const teacher = templates.find((t) => t.teacher)?.teacher;
+          defs.push({
+            name: sub.school_subject?.as_json?.summary || sub.school_subject?.as_json?.short_name || sub.summary || "Предмет",
+            teacher: teacher ? fullName(teacher) : "",
+            classLabel: classLabelFrom(cls),
+            cls,
+            groupIds: groups,
+            subjectId: sub.uuid,
+          });
+        }
+      }
+      const subjects = await mapLimit(defs, 5, async (def) => {
+        const found = new Map();
+        try {
+          for (const groupId of def.groupIds) {
+            const data = await api(`/education/journal/schools/${state.school.id}/classes/${def.cls.uuid}/subjects/${def.subjectId}/lessons/whole?quarter=${encodeURIComponent(m.quarter)}&group_id=${encodeURIComponent(groupId)}`);
+            const lessons = Array.isArray(data) ? data : data?.lessons || [];
+            for (const lesson of lessons) {
+              const raw = Array.isArray(lesson.student_marks)
+                ? lesson.student_marks.find((m) => m && (m.student_id === studentId || m.student === studentId))
+                : lesson.student_marks?.[studentId];
+              if (!raw || !raw.mark) continue;
+              if (!found.has(lesson.uuid)) {
+                found.set(lesson.uuid, { date: lesson.start_ts, mark: raw, lesson });
+              }
+            }
+          }
+        } catch (e) {
+          if (e instanceof AuthError) throw e;
+          return { ...def, marks: [], error: e?.message || "Ошибка загрузки" };
+        }
+        return { ...def, marks: [...found.values()].sort((a, b) => (a.date || 0) - (b.date || 0)) };
+      });
+      if (!perfTargetActive(m)) return;
+      subjects.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      m.perfCache[m.quarter] = { subjects };
+      m.perfError = null;
+    } catch (e) {
+      if (!perfTargetActive(m)) return;
+      m.perfError = e?.message || "Не удалось загрузить успеваемость";
+    } finally {
+      if (perfTargetActive(m)) {
+        m.perfLoading = false;
+        renderPerfTarget(m);
+      }
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -2683,7 +2928,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="modal" role="dialog" aria-modal="true">
           <h3>${esc(m.title || "")}</h3>
           ${m.sub ? `<p class="sub">${esc(m.sub)}</p>` : ""}
-          ${m.body || ""}
+          ${m.kind === "student" ? renderStudentModal(m) : m.body || ""}
           <div class="actions">
             <button class="btn" data-act="modal-close">${esc(m.cancelLabel || "Отмена")}</button>
             ${m.onOk ? `<button class="btn ${m.danger ? "danger" : "primary"}" data-act="modal-ok">${esc(m.okLabel || "Сохранить")}</button>` : ""}
@@ -2835,6 +3080,30 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "open-student":
         openStudentCard(el.dataset.id);
         break;
+      case "open-student-perf":
+        openStudentPerformance(el.dataset.id);
+        break;
+      case "refresh-perf":
+        refreshStudentPerformance();
+        break;
+      case "student-tab": {
+        const m = state.modal;
+        if (m?.kind !== "student" || !m.student) break;
+        m.tab = el.dataset.tab === "perf" ? "perf" : "info";
+        if (m.tab === "perf") loadStudentPerformance(m, m.quarter);
+        else renderModal();
+        break;
+      }
+      case "student-quarter": {
+        if (state.view === "student-perf" && state.perf) {
+          loadStudentPerformance(state.perf, el.dataset.quarter || el.value || state.perf.quarter);
+          break;
+        }
+        const m = state.modal;
+        if (m?.kind !== "student") break;
+        loadStudentPerformance(m, el.dataset.quarter || el.value || m.quarter);
+        break;
+      }
       case "refresh":
         if (state.view === "students") {
           reloadStudents();
@@ -2982,6 +3251,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       applyTheme();
       renderTopbar();
       renderMain();
+    }
+    if (el.dataset.act === "student-quarter") {
+      if (state.view === "student-perf" && state.perf) {
+        loadStudentPerformance(state.perf, el.value);
+        return;
+      }
+      const m = state.modal;
+      if (m?.kind === "student" && m.tab === "perf") loadStudentPerformance(m, el.value);
     }
     if (el.dataset.act === "students-size") {
       state.studentsSize = Number(el.value) || 10;
