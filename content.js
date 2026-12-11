@@ -1371,7 +1371,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="steps">
           <div><b>1.</b> Откройте сайт и войдите под своей учётной записью.</div>
           <div><b>2.</b> Вернитесь в журнал — сессия подхватится автоматически.</div>
-          <div><b>3.</b> Нажмите кнопку <b>ЭШ+</b> в правом нижнем углу.</div>
+          <div><b>3.</b> Нажмите кнопку с шапочкой в правом нижнем углу.</div>
         </div>
         <div class="actions">
           <button class="btn primary" data-act="open-site">${ic("logout", 15)} Открыть e-schools.by</button>

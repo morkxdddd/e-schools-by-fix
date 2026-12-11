@@ -9,7 +9,7 @@ async function refresh() {
   if (tabs.length) {
     dot.className = "dot ok";
     title.textContent = "Журнал открыт";
-    text.textContent = "Нажмите ЭШ+ в углу страницы";
+    text.textContent = "Нажмите кнопку с шапочкой в углу страницы";
     $("open").textContent = "Перейти в журнал";
   } else {
     dot.className = "dot";
