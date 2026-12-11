@@ -73,6 +73,7 @@
 
   const DEFAULTS = {
     confirmSave: true,
+    showTopic: true,
     theme: "auto",
     lastAssignment: null,
   };
@@ -290,6 +291,7 @@
     booted: false,
     open: false,
     fullscreen: false,
+    navOpen: false,
     loading: true,
     error: null,
     authError: false,
@@ -348,6 +350,7 @@
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
     moon: '<path d="M21 12.8A8.5 8.5 0 1111.2 3a6.8 6.8 0 009.8 9.8z"/>',
     chevron: '<path d="M6 9l6 6 6-6"/>',
+    menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
     refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
     save: '<path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
@@ -433,8 +436,19 @@ button { cursor: pointer; }
   width: 100%; height: 100%; max-height: none; border-radius: 0; border: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-.app.fullscreen .sidebar { display: none; }
 .app.fullscreen .main { grid-column: 1; }
+.app.fullscreen .sidebar {
+  display: flex; position: fixed; top: 62px; bottom: 0; left: 0; width: 268px;
+  grid-row: auto; grid-column: auto; z-index: 46; transform: translateX(-104%);
+  transition: transform .18s cubic-bezier(.2,.8,.3,1);
+  box-shadow: 14px 0 40px rgba(8, 10, 24, .18);
+}
+.app.fullscreen.nav-open .sidebar { transform: none; }
+.nav-backdrop {
+  display: none; position: fixed; left: 0; right: 0; top: 62px; bottom: 0;
+  z-index: 45; background: rgba(10, 12, 22, .28);
+}
+.app.fullscreen.nav-open .nav-backdrop { display: block; }
 
 /* Light theme */
 [data-theme="light"] {
@@ -579,7 +593,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .card .subj { font-size: 12.5px; color: var(--muted); }
 .card .topic { font-size: 13px; font-weight: 600; line-height: 1.35; min-height: 35px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 11.5px; }
-.card .go { color: var(--primary); font-weight: 650; font-size: 12px; }
+.card .go { color: var(--primary); font-weight: 650; font-size: 12px; margin-left: auto; }
 .card .accent { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: linear-gradient(var(--primary), var(--primary2)); }
 
 .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -874,6 +888,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="app${state.fullscreen ? " fullscreen" : ""}" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
           <header class="topbar" id="topbar"></header>
           <aside class="sidebar" id="sidebar"></aside>
+          <div class="nav-backdrop" data-act="nav-close"></div>
           <main class="main" id="main"></main>
         </div>
       </div>
@@ -920,6 +935,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.popover = null;
       state.modal = null;
       state.drawer = null;
+      state.navOpen = false;
       if (state.loginPoll) {
         clearInterval(state.loginPoll);
         state.loginPoll = null;
@@ -958,6 +974,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else if (state.drawer) {
         closeDrawer();
         e.stopPropagation();
+      } else if (state.navOpen) {
+        setNav(false);
+        e.stopPropagation();
       } else if (!isTypingTarget(e)) {
         toggle(false);
       }
@@ -978,6 +997,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Topbar / sidebar                                                   */
   /* ------------------------------------------------------------------ */
 
+  function setNav(open) {
+    state.navOpen = !!open;
+    shadow.querySelector(".app")?.classList.toggle("nav-open", state.navOpen);
+  }
+
   function renderTopbar() {
     if (!state.open) return;
     const me = state.me;
@@ -996,6 +1020,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
+      ${state.fullscreen ? `<button class="icon-btn" data-act="nav" title="Разделы журнала">${ic("menu", 17)}</button>` : ""}
       <button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
@@ -1455,6 +1480,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>Выберите класс и предмет, чтобы открыть журнал</p>
         </div>
         <div class="head-actions">
+          ${state.fullscreen ? `<button class="btn" data-act="nav" title="Разделы журнала">${ic("menu", 15)} Разделы</button>` : ""}
           ${state.headTeacher ? `<button class="btn" data-act="view" data-view="classes">${ic("users", 15)} Все классы (${state.allClasses.length})</button>` : ""}
           <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
         </div>
@@ -1487,7 +1513,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const info = state.cards[a.key] || {};
     const next = info.next;
     const topic = next?.topic ? esc(next.topic) : "Тема не заполнена";
-    const when = next?.start_ts ? `${fmtDay(next.start_ts)} · ${weekday(next.start_ts)}` : "нет уроков";
+    const showTopic = state.settings.showTopic !== false;
     return `
       <button class="card" data-act="open-assignment" data-key="${esc(a.key)}">
         <span class="accent" style="opacity:${active?.key === a.key ? 1 : .35}"></span>
@@ -1497,9 +1523,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <span class="grow"></span>
           <span class="pill">${esc(a.hours ? a.hours + " ч/нед" : a.groupName || "класс")}</span>
         </div>
-        <div class="topic">${topic}</div>
+        ${showTopic ? `<div class="topic">${topic}</div>` : ""}
         <div class="bottom">
-          <span>${ic("clock", 13)} ${esc(when)}</span>
           <span class="go">Открыть журнал →</span>
         </div>
       </button>`;
@@ -1643,6 +1668,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>${esc(quarterLabel(state.quarter))} · ${students.length} ${plural(students.length, "ученик", "ученика", "учеников")} · ${lessons.length} ${plural(lessons.length, "урок", "урока", "уроков")}</p>
         </div>
         <div class="head-actions">
+          ${state.fullscreen ? `<button class="btn" data-act="nav" title="Разделы журнала">${ic("menu", 15)} Разделы</button>` : ""}
           <select class="select" data-act="quarter">${qOpts}</select>
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
           <button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>
@@ -2059,6 +2085,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <div class="txt"><b>Подтверждать сохранение</b><span>Спрашивать перед отправкой пачки изменений</span></div>
             <button class="toggle ${state.settings.confirmSave ? "on" : ""}" data-act="set-setting" data-key="confirmSave" aria-label="Подтверждение"></button>
           </div>
+        </div>
+
+        <div class="panel">
+          <h3>Внешний вид</h3>
+          <p class="sub">Что показывать в интерфейсе</p>
+          <div class="switch">
+            <div class="txt"><b>Показывать тему урока</b><span>Тема ближайшего урока на карточке класса</span></div>
+            <button class="toggle ${state.settings.showTopic !== false ? "on" : ""}" data-act="set-setting" data-key="showTopic" aria-label="Показывать тему урока"></button>
+          </div>
           <div class="switch">
             <div class="txt"><b>Тема</b><span>Светлая, тёмная или как в системе</span></div>
             <select class="select" data-act="theme-select" style="width:120px">
@@ -2085,7 +2120,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
         <div class="panel" style="grid-column:1/-1">
           <h3>Горячие клавиши</h3>
-          <p class="sub">Работают, когда журнал открыт</p>
+          <p class="sub">Работают, когда журнал открыт, в том числе при открытом меню отметки</p>
           <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12px">
             <span><span class="kbd">Alt</span> + <span class="kbd">E</span> — открыть/закрыть</span>
             <span><span class="kbd">1</span>…<span class="kbd">10</span> — поставить отметку в активную ячейку</span>
@@ -2214,16 +2249,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
       case "fullscreen": {
         state.fullscreen = !state.fullscreen;
+        if (!state.fullscreen) setNav(false);
         shadow.querySelector(".overlay")?.classList.toggle("fullscreen", state.fullscreen);
         shadow.querySelector(".app")?.classList.toggle("fullscreen", state.fullscreen);
         renderTopbar();
         renderMain();
         break;
       }
+      case "nav":
+        setNav(!state.navOpen);
+        break;
+      case "nav-close":
+        setNav(false);
+        break;
       case "settings":
+        setNav(false);
         setView("settings");
         break;
       case "view":
+        setNav(false);
         setView(el.dataset.view);
         break;
       case "open-assignment": {
@@ -2231,6 +2275,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           toast("Сначала сохраните или отмените изменения", "err");
           break;
         }
+        setNav(false);
         const a = state.assignments.find((x) => x.key === el.dataset.key) || state.allAssignments.find((x) => x.key === el.dataset.key);
         if (!a) break;
         state.view = "journal";
@@ -2994,46 +3039,71 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Горячие клавиши в журнале                                          */
   /* ------------------------------------------------------------------ */
 
+  function markFromKey(key) {
+    if (/^[1-9]$/.test(key)) return key;
+    if (key === "0") return "10";
+    if (key === "н" || key === "Н" || key === "n" || key === "N") return "н";
+    return "";
+  }
+
   function onGridKey(e) {
-    if (!state.open || state.view !== "journal" || state.popover || state.modal || state.drawer) return;
+    if (!state.open || state.modal || state.drawer) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isTypingTarget(e)) return;
+    const pop = state.popover;
+    const mark = markFromKey(e.key);
+    const isDeleteKey = e.key === "Backspace" || e.key === "Delete";
+
+    /* Итоговые отметки: цифры и «н» работают при открытом меню */
+    if (pop?.type === "final") {
+      if (!mark && !isDeleteKey) return;
+      e.preventDefault();
+      stageFinal(pop.studentId, pop.period, isDeleteKey ? "" : mark);
+      closePopover();
+      renderMain();
+      return;
+    }
+
+    if (state.view !== "journal") return;
     const students = visibleStudents();
     const lessons = state.lessons;
-    const r = students.findIndex((s) => s.id === state.focus?.s);
-    const c = lessons.findIndex((l) => l.uuid === state.focus?.l);
+    let r;
+    let c;
+    if (pop?.type === "mark") {
+      r = students.findIndex((s) => s.id === pop.studentId);
+      c = lessons.findIndex((l) => l.uuid === pop.lessonId);
+    } else {
+      r = students.findIndex((s) => s.id === state.focus?.s);
+      c = lessons.findIndex((l) => l.uuid === state.focus?.l);
+    }
     if (r < 0 || c < 0) return;
     const lesson = lessons[c];
     const student = students[r];
     if (!isActiveStudent(student)) return;
-    const isMarkKey = /^[0-9]$/.test(e.key) || e.key === "н" || e.key === "Н" || e.key === "n" || e.key === "N";
-    if (isMarkKey && e.repeat) return;
-    if (/^[1-9]$/.test(e.key)) {
+
+    /* Отметка из меню: применяем с выбранными типом и комментарием */
+    if (mark || isDeleteKey) {
+      if (e.repeat) return;
       e.preventDefault();
-      stageMark(lesson, student, e.key);
+      if (pop?.type === "mark") {
+        const type = shadow.getElementById("pop-type")?.value || null;
+        const comment = shadow.getElementById("pop-comment")?.value || "";
+        stageMark(lesson, student, isDeleteKey ? "" : mark, isDeleteKey ? { type: null, comment: "" } : { type, comment });
+        state.sel.clear();
+        closePopover();
+      } else {
+        stageMark(lesson, student, isDeleteKey ? "" : mark, isDeleteKey ? { type: null, comment: "" } : {});
+      }
       renderMain();
       return;
     }
-    if (e.key === "0") {
-      e.preventDefault();
-      stageMark(lesson, student, "10");
-      renderMain();
-      return;
-    }
-    if (e.key === "н" || e.key === "Н" || e.key === "n" || e.key === "N") {
-      e.preventDefault();
-      stageMark(lesson, student, "н");
-      renderMain();
-      return;
-    }
-    if (e.key === "Backspace" || e.key === "Delete") {
-      e.preventDefault();
-      stageMark(lesson, student, "", { type: null, comment: "" });
-      renderMain();
-      return;
-    }
+
     if (e.key === "Enter") {
       e.preventDefault();
+      if (pop?.type === "mark") {
+        savePopover();
+        return;
+      }
       const el = shadow.querySelector(`.cell[data-l="${lesson.uuid}"][data-s="${student.id}"]`);
       if (el) onCellClick(el, e);
       return;
@@ -3041,6 +3111,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
     if (moves[e.key]) {
       e.preventDefault();
+      if (pop) closePopover();
       const [dr, dc] = moves[e.key];
       const nr = Math.max(0, Math.min(students.length - 1, r + dr));
       const nc = Math.max(0, Math.min(lessons.length - 1, c + dc));
