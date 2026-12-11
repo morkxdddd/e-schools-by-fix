@@ -29,6 +29,8 @@
 | Периоды | `GET /education/planning/time_activities` |
 | Классы | `GET /education/planning/schools/{school}/classes?q={filter}` |
 | Предметы класса | `GET /education/planning/classes/{class}/educational_subjects` |
+| Предметы с группами | `GET /education/planning/classes/{class}/subjects/by_groups/by_type` |
+| Подгруппы предмета (чтение) | `GET /education/planning/classes/{class}/subjects/{subject}/{subject_type}/groups` |
 | Ученики класса | `GET /education/planning/schools/{school}/classes/{class}/students` |
 | Ученики школы (страница) | `GET /institution/schools/{school}/students/page?q={filter}&page={page}&size={size}` |
 | Карточка ученика | `GET /institution/schools/{school}/students/{student}` |
@@ -236,11 +238,79 @@ POST /education/journal/schools/{school}/classes/{class}/subjects/{subject}/fina
 нормализация предполагает числовые timestamp; при ISO-строках возможны
 ошибки сортировки и выбора четверти.
 
+## Подгруппы (чтение с сервера, правки локальные)
+
+Редактор подгрупп читает серверные данные, но не сохраняет их обратно:
+
+```
+GET /education/planning/classes/{class}/subjects/{subject}/{subject_type}/groups
+```
+
+`{subject}` — это `educational_subject.school_subject.uuid`, а не `uuid`
+самого `educational_subject`. `{subject_type}` — `educational_subject.type`
+(обычно `"SUBJECT"`).
+
+Ответ `GET` — массив:
+
+```json
+[
+  {
+    "uuid": "...",
+    "name": "1-я подгруппа",
+    "summary": "{\"uuid\":\"...\",\"summary\":\"Английский язык\",...}",
+    "students": []
+  }
+]
+```
+
+`summary` — строка с JSON-представлением программного предмета
+`educational_subject.school_subject.as_json.subject` (не всего
+`school_subject.as_json`).
+
+Для предмета с `educational_subject.partition_type: "CLASS"` тот же `GET`
+возвращает пустой массив. Это нормальный случай: локальные подгруппы можно
+создать в админ-меню, даже если на сервере их нет.
+
+`PUT /education/planning/classes/{class}/subjects/{subject}/{subject_type}/groups`
+на сайте существует, но расширение его **не вызывает**: серверное
+сохранение подгрупп не работает. Вместо этого правки хранятся локально:
+
+```
+chrome.storage.local["esplus.localSubgroups.v1"][
+  "{class}:{subject}:{subject_type}"
+] = {
+  savedAt: <timestamp>,
+  groups: [
+    {
+      uuid: "<uuid или пустая строка>",
+      name: "<старое название, для совместимости>",
+      teacherId: "<profile_id учителя>",
+      teacherName: "<ФИО учителя>",
+      studentIds: ["..."]
+    }
+  ]
+}
+```
+
+Учитель каждой подгруппы выбирается из
+`educational_subjects[].templates[].teacher`; для серверных групп он
+сопоставляется по `study_group.name`, затем по порядку. Ученики берутся из
+`GET /education/planning/schools/{school}/classes/{class}/students`
+(поля `id`, `surname`, `name`, `patronymic`).
+
+Локальная разметка влияет на отображение журнала только в этом браузере:
+ученики группируются по подгруппам, а обычный учитель видит только группу
+со своим `teacherId` (завуч и классный руководитель класса — все группы).
+На сервер, расписание и других пользователей она не влияет. Удаление
+локальной записи возвращает серверный список.
+
 ## Состав учебной группы
 
-Endpoint состава группы **не найден/не подтверждён**. Сейчас для группового
-предмета список учеников берётся из класса. Перед массовым выставлением
-отметок в групповом предмете нужно проверять состав группы вручную.
+Состав подгруппы читается из endpoint групп выше и может быть визуально
+изменён только в локальном хранилище расширения. На сервер эти изменения не
+отправляются. Журнал ограничивает список учеников видимой подгруппой, но
+итоговые и план по-прежнему используют учеников класса, поэтому перед
+массовой операцией нужно проверять состав подгруппы вручную.
 
 ## Известные ограничения контракта
 
@@ -248,4 +318,4 @@ Endpoint состава группы **не найден/не подтвержд
 2. Нет подтверждённого частичного `PUT` урока без `marks`.
 3. Не подтверждён формат дат.
 4. Не подтверждена форма `final_marks` для всех периодов.
-5. Нет подтверждённого endpoint состава группы.
+5. Состав подгруппы читается с сервера, но серверное сохранение не используется; правки локальные.
