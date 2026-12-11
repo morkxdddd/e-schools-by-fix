@@ -19,6 +19,7 @@
   const SETTINGS_KEY = "esplus.settings";
   const AUDIT_KEY = "esplus.audit";
   const ROLES_KEY = "esplus.localRoles.v1";
+  const SUBGROUPS_KEY = "esplus.localSubgroups.v1";
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
   const DEFAULT_ROLE_PASSWORD = {
@@ -411,6 +412,13 @@
     await saveRoleStore(store);
     state.rolesUnlocked = false;
     state.rolesError = null;
+    state.adminSubjects = [];
+    state.adminSubjectKey = "";
+    state.adminGroups = [];
+    state.adminStudents = [];
+    state.adminDirty = false;
+    state.adminLocal = false;
+    state.adminError = null;
     await loadMeta(true);
   }
 
@@ -455,6 +463,22 @@
     roles: { teacher: false, classTeacher: false, classId: null, headTeacher: false },
     rolesUnlocked: false,
     rolesError: null,
+    adminClassId: null,
+    adminSubjects: [],
+    adminSubjectKey: "",
+    adminGroups: [],
+    adminStudents: [],
+    adminTeachers: [],
+    adminLoading: false,
+    adminSaving: false,
+    adminError: null,
+    adminDirty: false,
+    adminLocal: false,
+    adminReqId: 0,
+    activeGroups: [],
+    studentGroupMap: new Map(),
+    journalGroupRestricted: false,
+    journalGroupNote: "",
     headTeacher: false,
     classTeacher: false,
     classTeacherClassId: null,
@@ -817,6 +841,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid th.lesson.col-hot { background: var(--hover); color: var(--text); }
 .jgrid tbody tr.inactive td { opacity: .5; }
 .jgrid tbody tr.inactive .cell { pointer-events: none; }
+.jgrid tbody tr.jgroup-row td {
+  height: 30px; padding: 5px 12px;
+  background: var(--surface2); border-bottom: 1px solid var(--line);
+  text-align: left; font-size: 11.5px; font-weight: 700; color: var(--text);
+}
+.jgrid tbody tr.jgroup-row td .muted { margin-left: 8px; font-size: 10.5px; font-weight: 500; }
 .jgrid td { text-align: center; height: 44px; }
 .stud-cell { display: flex; align-items: center; gap: 8px; }
 .stud-cell .nm { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1471,11 +1501,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               classLevel: c.level,
               className: c.label,
               subjectId: s.uuid,
+              subjectUuid: s.school_subject?.uuid || s.uuid,
+              subjectType: s.type || "SUBJECT",
+              partitionType: s.partition_type || "CLASS",
               subjectName: s.school_subject?.summary || s.summary || "Предмет",
               templateId: t?.uuid || null,
               groupId: t?.study_group?.uuid || c.uuid,
               groupName: t?.study_group?.name || t?.study_group?.summary || "",
               hours: t?.study_hours || null,
+              teacherId: t?.teacher?.id || null,
               teacherName: t?.teacher ? fullName(t.teacher) : "",
             };
             const classTeacherClass = state.classTeacherClassId && c.uuid === state.classTeacherClassId;
@@ -1548,6 +1582,92 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.open && state.view === "dashboard") renderMain();
   }
 
+  function localGroupTeacherName(g) {
+    const name = String(g?.teacherName || g?.name || "").trim();
+    if (!name || /^\d+[-\s]?я\s+подгруппа$/i.test(name)) return "";
+    return name;
+  }
+
+  function canViewAllSubgroups(assignment) {
+    if (state.headTeacher) return true;
+    if (state.classTeacher && state.classTeacherClassId === assignment?.classId) return true;
+    const cls = (state.allClasses || []).find((c) => c.id === assignment?.classId);
+    return !!(cls?.teacherId && cls.teacherId === state.me?.profile_id);
+  }
+
+  async function applyJournalGrouping(assignment, allStudents) {
+    state.activeGroups = [];
+    state.studentGroupMap = new Map();
+    state.journalGroupRestricted = false;
+    state.journalGroupNote = "";
+    if (!assignment?.subjectUuid || !assignment?.subjectType) return allStudents;
+
+    const key = `${assignment.classId}:${assignment.subjectUuid}:${assignment.subjectType}`;
+    const entry = await readLocalSubgroups(key);
+    const rawGroups = Array.isArray(entry?.groups) ? entry.groups : [];
+    if (!rawGroups.length) return allStudents;
+
+    const byId = new Map(allStudents.map((s) => [s.id, s]));
+    const groups = rawGroups.map((g) => ({
+      teacherId: String(g?.teacherId || ""),
+      teacherName: localGroupTeacherName(g),
+      studentIds: [...new Set(Array.isArray(g?.studentIds) ? g.studentIds : [])].filter((id) => byId.has(id)),
+    })).filter((g) => g.teacherId || g.teacherName || g.studentIds.length);
+
+    if (!groups.length || !groups.some((g) => g.teacherId || g.teacherName)) return allStudents;
+
+    const showAll = canViewAllSubgroups(assignment);
+    const meId = state.me?.profile_id || "";
+    const meName = String(state.me?.full_name || "").trim().toLowerCase();
+    let visible = groups;
+    if (!showAll) {
+      visible = groups.filter((g) => (meId && g.teacherId === meId) || (!g.teacherId && meName && g.teacherName.toLowerCase() === meName));
+      state.journalGroupRestricted = true;
+    }
+    if (!visible.length) {
+      state.journalGroupNote = "Вы не назначены ни в одну подгруппу по этому предмету. Обратитесь к завучу.";
+      return [];
+    }
+
+    const seen = new Set();
+    const ordered = [];
+    const active = [];
+    for (const g of visible) {
+      const list = [];
+      for (const id of g.studentIds) {
+        if (seen.has(id)) continue;
+        const student = byId.get(id);
+        if (!student) continue;
+        seen.add(id);
+        list.push(student);
+        ordered.push(student);
+        state.studentGroupMap.set(id, g);
+      }
+      if (list.length) active.push({ ...g, students: list });
+    }
+
+    if (showAll) {
+      const rest = allStudents.filter((s) => !seen.has(s.id));
+      if (rest.length) {
+        const g = { teacherId: "", teacherName: "Без подгруппы", studentIds: rest.map((s) => s.id) };
+        rest.forEach((s) => state.studentGroupMap.set(s.id, g));
+        active.push({ ...g, students: rest });
+        ordered.push(...rest);
+      }
+    }
+
+    state.activeGroups = active;
+    if (state.journalGroupRestricted) {
+      if (!ordered.length) {
+        state.journalGroupNote = "В вашей подгруппе нет учеников.";
+      } else {
+        const names = visible.map((g) => g.teacherName || "Учитель не указан").join(", ");
+        state.journalGroupNote = `Показана только ваша подгруппа: ${names}.`;
+      }
+    }
+    return ordered;
+  }
+
   async function loadAssignment(assignment) {
     if (!assignment) return;
     state.active = assignment;
@@ -1572,10 +1692,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         api(`${base}/subjects/${assignment.subjectId}/final_marks`),
         api(`${base}/subjects/${assignment.subjectId}/lessons?quarter=${state.quarter}&group_id=${assignment.groupId}`),
       ]);
-      state.students = (Array.isArray(students) ? students : []).slice().sort((a, b) => {
+      const sortedStudents = (Array.isArray(students) ? students : []).slice().sort((a, b) => {
         const by = (a.surname || "").localeCompare(b.surname || "", "ru");
         return by || (a.name || "").localeCompare(b.name || "", "ru");
       });
+      state.students = await applyJournalGrouping(assignment, sortedStudents);
       state.lessons = (Array.isArray(whole?.lessons) ? whole.lessons : Array.isArray(whole) ? whole : [])
         .slice()
         .sort((a, b) => a.start_ts - b.start_ts || (a.number || 0) - (b.number || 0));
@@ -1604,10 +1725,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         api(`${base}/subjects/${a.subjectId}/final_marks`),
         api(`${base}/subjects/${a.subjectId}/lessons?quarter=${state.quarter}&group_id=${a.groupId}`),
       ]);
-      state.students = (Array.isArray(students) ? students : []).slice().sort((x, y) => {
+      const sortedStudents = (Array.isArray(students) ? students : []).slice().sort((x, y) => {
         const by = (x.surname || "").localeCompare(y.surname || "", "ru");
         return by || (x.name || "").localeCompare(y.name || "", "ru");
       });
+      state.students = await applyJournalGrouping(a, sortedStudents);
       state.lessons = (Array.isArray(whole?.lessons) ? whole.lessons : []).slice().sort((x, y) => x.start_ts - y.start_ts || (x.number || 0) - (y.number || 0));
       normalizeLessonMarks(state.lessons);
       state.planLessons = (Array.isArray(plan) ? plan : []).slice().sort((x, y) => x.start_ts - y.start_ts);
@@ -2457,6 +2579,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
     const barCount = (state.changes.size ? 1 : 0) + (state.sel.size ? 1 : 0);
     const gridStyle = barCount ? `max-height:calc(100vh - ${300 + barCount * 80}px)` : "";
+    const groupCounts = new Map();
+    for (const s of students) {
+      const g = state.studentGroupMap.get(s.id);
+      if (!g) continue;
+      const k = `${g.teacherId}|${g.teacherName}`;
+      groupCounts.set(k, (groupCounts.get(k) || 0) + 1);
+    }
+    let lastGroupKey = "";
 
     return `
       <div class="page-head">
@@ -2484,6 +2614,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </div>
       </div>
 
+      ${state.journalGroupNote ? `<div class="pill warn" style="margin:0 0 10px;display:inline-flex">${esc(state.journalGroupNote)}</div>` : ""}
+
       ${lessons.length ? `
       <div class="grid-wrap" id="grid-wrap" style="${gridStyle}">
         <table class="jgrid">
@@ -2506,7 +2638,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               const abs = ms.filter((m) => m.mark === "н" || m.mark === "н/а" || m.kind === "ABSENT").length;
               const cnt = ms.filter((m) => m.mark && m.mark !== "н" && m.mark !== "н/а").length;
               const avg = avgOf(ms);
-              return `<tr data-name="${esc(fullName(s).toLowerCase())}" class="${isActiveStudent(s) ? "" : "inactive"}">
+              const g = state.studentGroupMap.get(s.id);
+              let groupRow = "";
+              if (state.activeGroups.length && g) {
+                const gk = `${g.teacherId}|${g.teacherName}`;
+                if (gk !== lastGroupKey) {
+                  lastGroupKey = gk;
+                  groupRow = `<tr class="jgroup-row"><td colspan="${4 + lessons.length}"><span>${esc(g.teacherName || "Без учителя")}</span><span class="muted">${groupCounts.get(gk) || 0} ${plural(groupCounts.get(gk) || 0, "ученик", "ученика", "учеников")}</span></td></tr>`;
+                }
+              }
+              return `${groupRow}<tr data-name="${esc(fullName(s).toLowerCase())}" class="${isActiveStudent(s) ? "" : "inactive"}">
                 <td class="col-student">
                   <div class="stud-cell"><span class="idx">${ri + 1}</span><span class="nm" title="${esc(fullName(s))}${s.dt_to ? " · выбыл " + s.dt_to : ""}">${esc(shortName(s))}</span></div>
                 </td>
@@ -2855,6 +2996,453 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Настройки                                                          */
   /* ------------------------------------------------------------------ */
 
+  function adminSubjectDef() {
+    return state.adminSubjects.find((s) => s.key === state.adminSubjectKey) || null;
+  }
+
+  function adminSubgroupsKey(def = adminSubjectDef(), classId = state.adminClassId) {
+    if (!def || !classId) return "";
+    return `${classId}:${def.subjectUuid}:${def.subjectType}`;
+  }
+
+  async function readLocalSubgroups(key) {
+    if (!key) return null;
+    try {
+      const data = await chrome.storage.local.get(SUBGROUPS_KEY);
+      const entry = data?.[SUBGROUPS_KEY]?.[key];
+      return entry && Array.isArray(entry.groups) ? entry : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function writeLocalSubgroups(key, groups) {
+    if (!key) throw new Error("Не выбран класс или предмет");
+    const data = await chrome.storage.local.get(SUBGROUPS_KEY);
+    const all = data?.[SUBGROUPS_KEY] && typeof data[SUBGROUPS_KEY] === "object" ? data[SUBGROUPS_KEY] : {};
+    all[key] = {
+      savedAt: Date.now(),
+      groups: groups.map((g) => ({
+        uuid: g.uuid || "",
+        name: g.name || "",
+        teacherId: g.teacherId || "",
+        teacherName: g.teacherName || "",
+        studentIds: [...(g.studentIds || [])],
+      })),
+    };
+    await chrome.storage.local.set({ [SUBGROUPS_KEY]: all });
+  }
+
+  async function clearLocalSubgroups(key) {
+    if (!key) return;
+    try {
+      const data = await chrome.storage.local.get(SUBGROUPS_KEY);
+      const all = data?.[SUBGROUPS_KEY] && typeof data[SUBGROUPS_KEY] === "object" ? data[SUBGROUPS_KEY] : {};
+      if (!Object.prototype.hasOwnProperty.call(all, key)) return;
+      delete all[key];
+      await chrome.storage.local.set({ [SUBGROUPS_KEY]: all });
+    } catch (e) {
+      throw new Error(e?.message || "Не удалось удалить локальную версию");
+    }
+  }
+
+  function updateAdminGroupCounts() {
+    state.adminGroups.forEach((g, i) => {
+      shadow.querySelectorAll(`[data-admin-count="${i}"]`).forEach((el) => {
+        el.textContent = String(g.studentIds.length);
+      });
+      shadow.querySelectorAll(`[data-admin-teacher="${i}"]`).forEach((el) => {
+        el.textContent = g.teacherName || "Без учителя";
+      });
+    });
+    shadow.querySelectorAll('[data-act="admin-groups-save"], [data-act="admin-groups-reload"]').forEach((btn) => {
+      btn.disabled = !state.adminDirty || state.adminSaving;
+    });
+    shadow.querySelectorAll('[data-act="admin-groups-reset"]').forEach((btn) => {
+      btn.disabled = state.adminSaving;
+    });
+  }
+
+  async function loadAdminSubjects(classId) {
+    if (!state.rolesUnlocked) return;
+    const id = classId || state.adminClassId || state.classTeacherClassId || state.allClasses[0]?.id;
+    if (!id) {
+      state.adminError = "Классы не загружены";
+      renderMain();
+      return;
+    }
+    const req = ++state.adminReqId;
+    state.adminClassId = id;
+    state.adminSubjects = [];
+    state.adminSubjectKey = "";
+    state.adminGroups = [];
+    state.adminStudents = [];
+    state.adminError = null;
+    state.adminLoading = true;
+    state.adminDirty = false;
+    state.adminLocal = false;
+    renderMain();
+    try {
+      const data = await api(`/education/planning/classes/${id}/educational_subjects`);
+      if (req !== state.adminReqId) return;
+      const seen = new Set();
+      const teacherMap = new Map();
+      const subjects = [];
+      for (const sub of Array.isArray(data) ? data : []) {
+        const school = sub.school_subject || {};
+        const subjectUuid = school.uuid || sub.uuid;
+        const subjectType = sub.type || "SUBJECT";
+        const key = `${subjectUuid}:${subjectType}`;
+        if (!subjectUuid || seen.has(key)) continue;
+        seen.add(key);
+        const templates = Array.isArray(sub.templates) ? sub.templates : [];
+        const groupTeachers = [];
+        for (const t of templates) {
+          if (!t?.teacher?.id) continue;
+          const teacher = { id: t.teacher.id, name: fullName(t.teacher) };
+          teacherMap.set(teacher.id, teacher);
+          groupTeachers.push({
+            groupName: t.study_group?.name || t.study_group?.summary || "",
+            teacher,
+          });
+        }
+        const groupSubject = school.as_json?.subject || school.as_json || school;
+        subjects.push({
+          key,
+          subjectUuid,
+          subjectType,
+          partitionType: sub.partition_type || "CLASS",
+          label: groupSubject?.summary || school.summary || sub.summary || "Предмет",
+          summary: groupSubject,
+          groupTeachers,
+        });
+      }
+      if (state.me?.profile_id && !teacherMap.has(state.me.profile_id)) {
+        teacherMap.set(state.me.profile_id, {
+          id: state.me.profile_id,
+          name: state.me.full_name || fullName(state.me) || "Текущий учитель",
+        });
+      }
+      const teachers = [...teacherMap.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      subjects.forEach((s) => { s.teachers = teachers; });
+      subjects.sort((a, b) => a.label.localeCompare(b.label, "ru"));
+      state.adminTeachers = teachers;
+      state.adminSubjects = subjects;
+      state.adminSubjectKey = (subjects.find((s) => s.partitionType === "GROUP") || subjects[0])?.key || "";
+      state.adminLoading = false;
+      renderMain();
+      if (state.adminSubjectKey) await loadAdminGroups();
+    } catch (e) {
+      if (req !== state.adminReqId) return;
+      state.adminLoading = false;
+      if (e instanceof AuthError) state.authError = true;
+      else state.adminError = e?.message || "Не удалось загрузить предметы";
+      renderMain();
+    }
+  }
+
+  async function loadAdminGroups() {
+    const def = adminSubjectDef();
+    if (!state.rolesUnlocked || !def || !state.adminClassId) return;
+    const req = ++state.adminReqId;
+    state.adminLoading = true;
+    state.adminError = null;
+    state.adminDirty = false;
+    state.adminLocal = false;
+    renderMain();
+    try {
+      const groupsRequest = api(`/education/planning/classes/${state.adminClassId}/subjects/${def.subjectUuid}/${def.subjectType}/groups`);
+      const safeGroups = def.partitionType === "GROUP"
+        ? groupsRequest
+        : groupsRequest.catch((e) => {
+          if (e instanceof AuthError) throw e;
+          return [];
+        });
+      const [groups, students] = await Promise.all([
+        safeGroups,
+        api(`/education/planning/schools/${state.school.id}/classes/${state.adminClassId}/students`),
+      ]);
+      if (req !== state.adminReqId) return;
+      const list = Array.isArray(groups) ? groups : [];
+      state.adminStudents = (Array.isArray(students) ? students : [])
+        .slice()
+        .sort((a, b) => fullName(a).localeCompare(fullName(b), "ru"));
+      const byId = new Set(state.adminStudents.map((s) => s.id));
+      const summary = JSON.stringify(def.summary || {});
+      const teachers = Array.isArray(def.teachers) && def.teachers.length ? def.teachers : (state.adminTeachers || []);
+      const serverGroups = list.map((g, i) => {
+        const byName = (def.groupTeachers || []).find((x) => x.groupName && x.groupName === g.name)?.teacher;
+        const teacher = byName || teachers[i] || null;
+        return {
+          uuid: g.uuid || "",
+          name: g.name || "",
+          teacherId: teacher?.id || "",
+          teacherName: teacher?.name || "",
+          summary: typeof g.summary === "string" ? g.summary : summary,
+          studentIds: (Array.isArray(g.students) ? g.students : [])
+            .map((s) => s?.student_id || s?.profile_id || s?.id)
+            .filter((id) => id && byId.has(id)),
+        };
+      });
+      const local = await readLocalSubgroups(adminSubgroupsKey(def, state.adminClassId));
+      if (req !== state.adminReqId) return;
+      if (local) {
+        state.adminGroups = local.groups.map((g, i) => {
+          const teacher = teachers.find((t) => t.id === g.teacherId) ||
+            teachers.find((t) => t.name === (g.teacherName || g.name)) ||
+            teachers[i] ||
+            null;
+          return {
+            uuid: g.uuid || "",
+            name: g.name || "",
+            teacherId: g.teacherId || teacher?.id || "",
+            teacherName: g.teacherName || teacher?.name || "",
+            summary,
+            studentIds: [...new Set(Array.isArray(g.studentIds) ? g.studentIds : [])].filter((id) => id && byId.has(id)),
+          };
+        });
+        state.adminLocal = true;
+      } else {
+        state.adminGroups = serverGroups;
+        state.adminLocal = false;
+      }
+    } catch (e) {
+      if (req !== state.adminReqId) return;
+      if (e instanceof AuthError) state.authError = true;
+      else state.adminError = e?.message || "Не удалось загрузить подгруппы";
+    } finally {
+      if (req === state.adminReqId) {
+        state.adminLoading = false;
+        renderMain();
+      }
+    }
+  }
+
+  async function adminLeaveGuard() {
+    if (!state.adminDirty) return true;
+    const ok = await confirmDialog({
+      title: "Не сохранять подгруппы?",
+      sub: "Несохранённые локальные изменения состава подгрупп будут потеряны.",
+      okLabel: "Не сохранять",
+      danger: true,
+    });
+    if (ok) state.adminDirty = false;
+    return ok;
+  }
+
+  function addAdminGroup() {
+    if (!state.rolesUnlocked) return;
+    const def = adminSubjectDef();
+    const summary = state.adminGroups.find((g) => g.summary)?.summary || JSON.stringify(def?.summary || {});
+    const used = new Set(state.adminGroups.map((g) => g.teacherId).filter(Boolean));
+    const teacher = (state.adminTeachers || []).find((t) => !used.has(t.id)) || state.adminTeachers?.[0] || null;
+    state.adminGroups.push({
+      uuid: "",
+      name: "",
+      teacherId: teacher?.id || "",
+      teacherName: teacher?.name || "",
+      summary,
+      studentIds: [],
+    });
+    state.adminDirty = true;
+    renderMain();
+  }
+
+  async function removeAdminGroup(index) {
+    if (!state.rolesUnlocked || index < 0 || index >= state.adminGroups.length) return;
+    if (state.adminGroups.length <= 2) {
+      toast("Должно остаться минимум две подгруппы", "err");
+      return;
+    }
+    const g = state.adminGroups[index];
+    const ok = await confirmDialog({
+      title: "Удалить подгруппу?",
+      sub: `${g.teacherName || `Подгруппа ${index + 1}`} будет удалена из локальной версии после сохранения.`,
+      okLabel: "Удалить",
+      danger: true,
+    });
+    if (!ok) return;
+    state.adminGroups.splice(index, 1);
+    state.adminDirty = true;
+    renderMain();
+  }
+
+  async function saveAdminGroups() {
+    if (!state.rolesUnlocked) return;
+    const def = adminSubjectDef();
+    if (!def || !state.adminClassId) return;
+    const key = adminSubgroupsKey(def, state.adminClassId);
+    if (!key) return;
+    if (!state.adminDirty) {
+      toast("Изменений нет");
+      return;
+    }
+    if (state.adminGroups.length < 2) {
+      toast("Добавьте минимум две подгруппы", "err");
+      return;
+    }
+    const teacherIds = state.adminGroups.map((g) => g.teacherId);
+    if (teacherIds.some((id) => !id)) {
+      toast("Укажите учителя для каждой подгруппы", "err");
+      return;
+    }
+    if (new Set(teacherIds).size !== teacherIds.length) {
+      toast("Учителя подгрупп не должны совпадать", "err");
+      return;
+    }
+    const byId = new Map(state.adminStudents.map((s) => [s.id, s]));
+    const summaryFallback = state.adminGroups.find((g) => g.summary)?.summary || JSON.stringify(def.summary || {});
+    const groups = state.adminGroups.map((g) => {
+      const teacher = (state.adminTeachers || []).find((t) => t.id === g.teacherId);
+      return {
+        uuid: g.uuid || "",
+        name: "",
+        teacherId: g.teacherId,
+        teacherName: g.teacherName || teacher?.name || "",
+        summary: g.summary || summaryFallback,
+        studentIds: g.studentIds.filter((id) => byId.has(id)),
+      };
+    });
+    const ok = await confirmDialog({
+      title: "Сохранить подгруппы локально?",
+      sub: `${def.label}, ${adminClassName(state.adminClassId)}: ${groups.length} ${plural(groups.length, "подгруппа", "подгруппы", "подгрупп")}. Учителя: ${groups.map((g) => g.teacherName || "—").join(", ")}. Изменения останутся только в этом браузере и не попадут на сайт.`,
+      okLabel: "Сохранить локально",
+    });
+    if (!ok) return;
+    state.adminSaving = true;
+    state.adminError = null;
+    renderMain();
+    try {
+      await writeLocalSubgroups(key, groups);
+      state.adminGroups = groups;
+      state.adminLocal = true;
+      state.adminDirty = false;
+      toast("Подгруппы сохранены локально", "ok");
+    } catch (e) {
+      state.adminError = e?.message || "Не удалось сохранить подгруппы локально";
+    } finally {
+      state.adminSaving = false;
+      renderMain();
+    }
+  }
+
+  async function resetAdminGroups() {
+    if (!state.rolesUnlocked) return;
+    const def = adminSubjectDef();
+    const key = adminSubgroupsKey(def, state.adminClassId);
+    if (!key) return;
+    const ok = await confirmDialog({
+      title: "Вернуть подгруппы с сервера?",
+      sub: "Локальная версия будет удалена. Данные на сайте не изменятся.",
+      okLabel: "Вернуть серверные",
+      danger: true,
+    });
+    if (!ok) return;
+    state.adminSaving = true;
+    state.adminError = null;
+    renderMain();
+    try {
+      await clearLocalSubgroups(key);
+      state.adminDirty = false;
+      state.adminLocal = false;
+      await loadAdminGroups();
+    } catch (e) {
+      state.adminError = e?.message || "Не удалось вернуть серверные подгруппы";
+    } finally {
+      state.adminSaving = false;
+      renderMain();
+    }
+  }
+
+  function adminClassName(id) {
+    return state.allClasses.find((c) => c.id === id)?.label || "—";
+  }
+
+  function renderAdminSubgroups() {
+    const classes = state.allClasses || [];
+    const classId = state.adminClassId || state.classTeacherClassId || classes[0]?.id || "";
+    const def = adminSubjectDef();
+    const loading = state.adminLoading;
+    const subjects = state.adminSubjects || [];
+    const groups = state.adminGroups || [];
+    const students = state.adminStudents || [];
+    let body = "";
+    if (loading) {
+      body = `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">Загружаем подгруппы…</p></div>`;
+    } else if (state.adminError) {
+      body = `<div class="pill warn" style="margin-top:10px">${esc(state.adminError)}</div>
+        <div style="margin-top:8px"><button class="btn sm" data-act="admin-load">Повторить</button></div>`;
+    } else if (state.adminSubjects.length && !def) {
+      body = `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">Выберите предмет.</p></div>`;
+    } else if (state.adminClassId && !state.adminSubjects.length) {
+      body = `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">В этом классе нет предметов.</p></div>`;
+    } else if (def) {
+      const teacherOptions = [...(state.adminTeachers || [])];
+      for (const g of groups) {
+        if (g.teacherId && !teacherOptions.some((t) => t.id === g.teacherId)) {
+          teacherOptions.push({ id: g.teacherId, name: g.teacherName || "Учитель" });
+        }
+      }
+      teacherOptions.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      const groupSelects = groups.map((g, i) => `
+        <div style="display:flex;align-items:center;gap:4px">
+          <select class="select" data-act="admin-group-teacher" data-g="${i}" style="width:190px">
+            <option value="">— выберите учителя —</option>
+            ${teacherOptions.map((t) => `<option value="${esc(t.id)}" ${t.id === g.teacherId ? "selected" : ""}>${esc(t.name)}</option>`).join("")}
+          </select>
+          <button class="btn sm" data-act="admin-group-remove" data-g="${i}" title="Удалить подгруппу">${ic("trash", 13)}</button>
+        </div>`).join("");
+      const table = students.length && groups.length
+        ? `<div class="tbl-wrap" style="max-height:420px;margin-top:10px">
+            <table class="tbl">
+              <thead><tr>
+                <th>Ученик</th>
+                ${groups.map((g, i) => `<th style="text-align:center"><span data-admin-teacher="${i}">${esc(g.teacherName || "Без учителя")}</span><br><span class="muted" data-admin-count="${i}">${g.studentIds.length}</span></th>`).join("")}
+                <th style="text-align:center">Без группы</th>
+              </tr></thead>
+              <tbody>
+                ${students.map((s) => {
+                  const gi = groups.findIndex((g) => g.studentIds.includes(s.id));
+                  return `<tr>
+                    <td><b>${esc(fullName(s))}</b></td>
+                    ${groups.map((g, i) => `<td style="text-align:center"><input type="radio" name="admin-st-${esc(s.id)}" data-act="admin-student-group" data-id="${esc(s.id)}" data-g="${i}" ${gi === i ? "checked" : ""}></td>`).join("")}
+                    <td style="text-align:center"><input type="radio" name="admin-st-${esc(s.id)}" data-act="admin-student-group" data-id="${esc(s.id)}" data-g="-1" ${gi < 0 ? "checked" : ""}></td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>`
+        : `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">${groups.length ? "В классе нет учеников." : "На сервере подгрупп нет. Нажмите «+ Подгруппа», чтобы создать локальные."}</p></div>`;
+      body = `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px">
+          ${groupSelects}
+          <button class="btn sm" data-act="admin-group-add">+ Подгруппа</button>
+        </div>
+        ${table}
+        ${groups.length < 2 ? `<div class="muted" style="margin-top:8px;font-size:11.5px">Для сохранения нужно минимум две подгруппы.</div>` : ""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn primary" data-act="admin-groups-save" ${!state.adminDirty || state.adminSaving || groups.length < 2 ? "disabled" : ""}>${state.adminSaving ? "Сохраняем…" : "Сохранить локально"}</button>
+          ${state.adminLocal ? `<button class="btn" data-act="admin-groups-reset" ${state.adminSaving ? "disabled" : ""}>Вернуть серверные</button>` : ""}
+          <button class="btn" data-act="admin-groups-reload" ${!state.adminDirty || state.adminSaving ? "disabled" : ""}>Отменить изменения</button>
+        </div>`;
+    }
+    return `<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:12px">
+      <h4 style="margin:0 0 4px;font-size:14px">Подгруппы</h4>
+      <p class="sub" style="margin-top:0">Визуальное разделение учеников класса по подгруппам. Вместо названий укажите учителя каждой подгруппы. Можно создать подгруппы для любого предмета, даже если на сервере их нет. Учителя и состав сохраняются только в этом браузере и не отправляются на сайт.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select class="select" data-act="admin-class" style="width:150px" ${loading ? "disabled" : ""}>
+          ${classes.map((c) => `<option value="${esc(c.id)}" ${c.id === classId ? "selected" : ""}>${esc(c.label)}</option>`).join("") || `<option value="">Нет классов</option>`}
+        </select>
+        <button class="btn" data-act="admin-load" ${loading || !classes.length ? "disabled" : ""}>${ic("refresh", 14)} Показать</button>
+        ${subjects.length ? `<select class="select" data-act="admin-subject" style="width:210px" ${loading ? "disabled" : ""}>
+          ${subjects.map((s) => `<option value="${esc(s.key)}" ${s.key === state.adminSubjectKey ? "selected" : ""}>${esc(s.label)}${s.partitionType === "GROUP" ? "" : " · нет на сервере"}</option>`).join("")}
+        </select>` : ""}
+        ${def ? `<span class="pill ${state.adminLocal || !groups.length ? "warn" : ""}">${state.adminLocal ? "Локальная версия" : groups.length ? "С сервера" : "На сервере нет"}</span>` : ""}
+      </div>
+      ${body}
+    </div>`;
+  }
+
   function renderRoleSettingsPanel() {
     const hasLocalPassword = !!state.roleStore?.password?.hash;
     const roles = state.roles || serverRoleDefaults();
@@ -2873,8 +3461,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!unlocked) {
       body = `
         <p class="sub" style="margin-top:4px">${hasLocalPassword
-          ? "Введите локальный пароль, чтобы добавить или убрать роли."
-          : "Введите общий пароль расширения, чтобы добавить или убрать роли."}</p>
+          ? "Введите локальный пароль, чтобы управлять ролями и подгруппами."
+          : "Введите общий пароль расширения, чтобы управлять ролями и подгруппами."}</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <input class="inp" id="role-pass-unlock" type="password" autocomplete="current-password" placeholder="Пароль" style="width:220px">
           <button class="btn primary" data-act="role-unlock">Разблокировать</button>
@@ -2883,6 +3471,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     } else {
       const selectedClass = state.allClasses.find((c) => c.id === roles.classId);
       body = `
+        <h4 style="margin:12px 0 4px;font-size:14px">Роли</h4>
         <p class="sub" style="margin-top:4px">Роли действуют только в расширении и не меняют права на сайте. Сервер по-прежнему проверяет доступ к каждому действию.</p>
         <div class="switch">
           <div class="txt"><b>Учитель-предметник</b><span>Свои предметы и классы из журнала</span></div>
@@ -2906,13 +3495,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <button class="btn" data-act="role-lock">${ic("logout", 14)} Заблокировать</button>
           <button class="btn" data-act="role-reset">${ic("refresh", 14)} Сбросить к ролям сайта</button>
         </div>
+        ${renderAdminSubgroups()}
         <div class="muted" style="margin-top:10px;font-size:11.5px">${hasLocalPassword ? "Сейчас используется локальный пароль этого браузера." : "Сейчас используется общий пароль расширения. Можно задать локальный."}</div>
         ${passwordSetup}`;
     }
     return `
       <div class="panel" style="grid-column:1/-1">
-        <h3>Роли и доступ</h3>
-        <p class="sub">Локальное управление ролями текущего аккаунта</p>
+        <h3>Админ-меню</h3>
+        <p class="sub">Функции, защищённые паролем: роли и подгруппы</p>
         ${body}
         ${error}
       </div>`;
@@ -3210,11 +3800,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         runRoleTask(() => saveLocalRoles(next));
         break;
       }
-      case "role-lock":
-        state.rolesUnlocked = false;
-        state.rolesError = null;
-        renderMain();
+      case "role-lock": {
+        const lock = () => {
+          state.rolesUnlocked = false;
+          state.rolesError = null;
+          state.adminSubjects = [];
+          state.adminSubjectKey = "";
+          state.adminGroups = [];
+          state.adminStudents = [];
+          state.adminDirty = false;
+          state.adminLocal = false;
+          state.adminError = null;
+          renderMain();
+        };
+        if (state.adminDirty) adminLeaveGuard().then((ok) => { if (ok) lock(); });
+        else lock();
         break;
+      }
       case "role-reset":
         confirmDialog({
           title: "Сбросить локальные роли?",
@@ -3223,6 +3825,28 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           danger: true,
         }).then((ok) => {
           if (ok) runRoleTask(resetLocalRoles);
+        });
+        break;
+      case "admin-load":
+        adminLeaveGuard().then((ok) => {
+          if (ok) loadAdminSubjects(shadow.querySelector('[data-act="admin-class"]')?.value || "");
+        });
+        break;
+      case "admin-group-add":
+        addAdminGroup();
+        break;
+      case "admin-group-remove":
+        removeAdminGroup(Number(el.dataset.g));
+        break;
+      case "admin-groups-save":
+        saveAdminGroups();
+        break;
+      case "admin-groups-reset":
+        resetAdminGroups();
+        break;
+      case "admin-groups-reload":
+        adminLeaveGuard().then((ok) => {
+          if (ok) loadAdminGroups();
         });
         break;
       case "students-page":
@@ -3381,9 +4005,49 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
   }
 
-  function onShellChange(e) {
+  async function onShellChange(e) {
     const el = e.target.closest("[data-act]");
     if (!el) return;
+    if (el.dataset.act === "admin-class") {
+      const ok = await adminLeaveGuard();
+      if (ok) loadAdminSubjects(el.value);
+      else renderMain();
+      return;
+    }
+    if (el.dataset.act === "admin-subject") {
+      const ok = await adminLeaveGuard();
+      if (!ok) {
+        renderMain();
+        return;
+      }
+      state.adminSubjectKey = el.value;
+      loadAdminGroups();
+      return;
+    }
+    if (el.dataset.act === "admin-group-teacher") {
+      if (!state.rolesUnlocked) return;
+      const i = Number(el.dataset.g);
+      const teacher = (state.adminTeachers || []).find((t) => t.id === el.value);
+      if (state.adminGroups[i]) {
+        state.adminGroups[i].teacherId = teacher?.id || "";
+        state.adminGroups[i].teacherName = teacher?.name || "";
+        state.adminDirty = true;
+        updateAdminGroupCounts();
+      }
+      return;
+    }
+    if (el.dataset.act === "admin-student-group") {
+      if (!state.rolesUnlocked) return;
+      const id = el.dataset.id;
+      const gi = Number(el.dataset.g);
+      state.adminGroups.forEach((g) => {
+        g.studentIds = g.studentIds.filter((x) => x !== id);
+      });
+      if (gi >= 0 && state.adminGroups[gi]) state.adminGroups[gi].studentIds.push(id);
+      state.adminDirty = true;
+      updateAdminGroupCounts();
+      return;
+    }
     if (el.dataset.act === "quarter") {
       if (hasUnsaved()) {
         el.value = state.quarter;
@@ -3436,6 +4100,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       $$(".jgrid tbody tr", shadow).forEach((tr) => {
         tr.style.display = !q || (tr.dataset.name || "").includes(q) ? "" : "none";
       });
+      $$(".jgrid tbody tr.jgroup-row", shadow).forEach((head) => {
+        let next = head.nextElementSibling;
+        let show = false;
+        while (next && !next.classList.contains("jgroup-row")) {
+          if (next.dataset.name && next.style.display !== "none") {
+            show = true;
+            break;
+          }
+          next = next.nextElementSibling;
+        }
+        head.style.display = show ? "" : "none";
+      });
     }
     if (el.dataset.act === "students-search") {
       state.studentsSearch = el.value;
@@ -3448,6 +4124,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         state.studentsSearchTimer = setTimeout(() => loadStudentsPage(0), 250);
       }
     }
+
   }
 
   function applyTheme() {
