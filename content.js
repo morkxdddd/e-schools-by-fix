@@ -289,6 +289,7 @@
   const state = {
     booted: false,
     open: false,
+    fullscreen: false,
     loading: true,
     error: null,
     authError: false,
@@ -362,6 +363,8 @@
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
     wand: '<path d="M15 4V2M15 10V8M8 9H6M20 9h-2M17.5 6.5L19 5M13 6.5L11.5 5"/><path d="M3 21l9-9 2 2-9 9H3v-2z"/>',
     filter: '<path d="M3 4h18l-7 8v7l-4 2v-9L3 4z"/>',
+    expand: '<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>',
+    collapse: '<path d="M3 8h5V3M21 8h-5V3M3 16h5v5M21 16h-5v5"/>',
   };
 
   function ic(name, size = 18) {
@@ -414,6 +417,13 @@ button { cursor: pointer; }
   animation: slideUp .2s cubic-bezier(.2,.8,.3,1);
   font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
 }
+.overlay.fullscreen { padding: 0; }
+.app.fullscreen {
+  width: 100%; height: 100%; max-height: none; border-radius: 0; border: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.app.fullscreen .sidebar { display: none; }
+.app.fullscreen .main { grid-column: 1; }
 
 /* Light theme */
 [data-theme="light"] {
@@ -847,8 +857,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     shell.innerHTML = `
-      <div class="overlay" id="overlay">
-        <div class="app" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
+      <div class="overlay${state.fullscreen ? " fullscreen" : ""}" id="overlay">
+        <div class="app${state.fullscreen ? " fullscreen" : ""}" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
           <header class="topbar" id="topbar"></header>
           <aside class="sidebar" id="sidebar"></aside>
           <main class="main" id="main"></main>
@@ -973,6 +983,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
+      <button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
       ${me ? `<div class="user"><div class="avatar">${esc(initials)}</div><div class="meta"><b>${esc(me.full_name)}</b><span>${esc(me.position || "учитель")}</span></div></div>` : ""}
@@ -1619,6 +1630,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="head-actions">
           <select class="select" data-act="quarter">${qOpts}</select>
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
+          <button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>
           <button class="btn" data-act="plan-quick">${ic("calendar", 15)} План</button>
         </div>
       </div>
@@ -2183,6 +2195,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         writeSettings({ theme: next });
         applyTheme();
         renderTopbar();
+        break;
+      }
+      case "fullscreen": {
+        state.fullscreen = !state.fullscreen;
+        shadow.querySelector(".overlay")?.classList.toggle("fullscreen", state.fullscreen);
+        shadow.querySelector(".app")?.classList.toggle("fullscreen", state.fullscreen);
+        renderTopbar();
+        renderMain();
         break;
       }
       case "settings":
