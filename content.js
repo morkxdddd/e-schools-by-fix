@@ -320,6 +320,7 @@
     saving: false,
     saveProgress: null,
     popover: null,
+    popoverOpenedAt: 0,
     modal: null,
     drawer: null,
     toast: null,
@@ -2176,7 +2177,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("change", onShellChange);
     shadow.addEventListener("input", onShellInput);
     shadow.addEventListener("scroll", () => {
-      if (state.popover) closePopover();
+      if (state.popover && Date.now() - (state.popoverOpenedAt || 0) > 400) closePopover();
     }, true);
     document.addEventListener("keydown", onGridKey, true);
   }
@@ -2417,6 +2418,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.anchor = { l: lesson.uuid, s: student.id, key };
     state.focus = { l: lesson.uuid, s: student.id };
     const rect = el.getBoundingClientRect();
+    state.popoverOpenedAt = Date.now();
     state.popover = {
       type: "mark",
       lessonId: lesson.uuid,
@@ -2829,6 +2831,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const studentId = el.dataset.s;
     const period = el.dataset.p;
     const r = el.getBoundingClientRect();
+    state.popoverOpenedAt = Date.now();
     state.popover = { type: "final", studentId, period, x: r.left, y: r.bottom };
     renderPopover();
   }
