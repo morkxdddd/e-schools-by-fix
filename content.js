@@ -373,6 +373,16 @@
     return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
   }
 
+  function capSvg(size = 34) {
+    return `<svg class="cap-ic" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="29" fill="#fff"/>
+      <path d="M32 12 6 25l26 12 26-12-26-13z" fill="#4c7fd9"/>
+      <path d="M18 29v9c0 7 6 11 14 11s14-4 14-11v-9l-14 7-14-7z" fill="#4c7fd9"/>
+      <path d="M49 27v13" stroke="#f2c94c" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="49" cy="42" r="2.6" fill="#f2c94c"/>
+    </svg>`;
+  }
+
   /* ------------------------------------------------------------------ */
   /* CSS                                                               */
   /* ------------------------------------------------------------------ */
@@ -387,9 +397,9 @@ button { cursor: pointer; }
 .fab {
   position: fixed; right: 22px; bottom: 22px; pointer-events: auto; z-index: 2147483001;
   width: 54px; height: 54px; border-radius: 17px; border: 0;
-  background: linear-gradient(135deg, #5b4bff 0%, #8b5cf6 100%);
+  background: #4c7fd9;
   color: #fff; display: grid; place-items: center;
-  box-shadow: 0 10px 28px rgba(70, 55, 220, .38), 0 2px 6px rgba(20, 18, 60, .18);
+  box-shadow: 0 10px 28px rgba(76, 127, 217, .38), 0 2px 6px rgba(20, 18, 60, .18);
   transition: transform .16s ease, box-shadow .16s ease;
 }
 .fab:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 34px rgba(70, 55, 220, .46); }
@@ -466,10 +476,12 @@ button { cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 210px; }
 .brand .logo {
   width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
-  background: linear-gradient(135deg, var(--primary), var(--primary2)); color: #fff;
+  background: #4c7fd9; color: #fff;
   font-weight: 800; font-size: 13px; letter-spacing: -.4px;
-  box-shadow: 0 5px 14px rgba(91, 75, 255, .3);
+  box-shadow: 0 5px 14px rgba(76, 127, 217, .3);
 }
+.brand .logo svg, .auth .logo svg, .fab .cap-ic { display: block; width: 100%; height: 100%; }
+.fab .cap-ic { width: 40px; height: 40px; }
 .brand b { font-size: 14px; letter-spacing: -.2px; }
 .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: -1px; }
 .topbar .spacer { flex: 1; }
@@ -726,7 +738,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
 /* Login */
 .auth { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 420px; text-align: center; gap: 8px; }
-.auth .logo { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; font-weight: 800; font-size: 20px; color: #fff; background: linear-gradient(135deg, var(--primary), var(--primary2)); box-shadow: 0 14px 34px rgba(91,75,255,.3); margin-bottom: 8px; }
+.auth .logo { width: 62px; height: 62px; border-radius: 20px; display: grid; place-items: center; font-weight: 800; font-size: 20px; color: #fff; background: #4c7fd9; box-shadow: 0 14px 34px rgba(76,127,217,.3); margin-bottom: 8px; }
 .auth h2 { margin: 0; font-size: 22px; letter-spacing: -.5px; }
 .auth p { margin: 0; color: var(--muted); max-width: 420px; font-size: 12.5px; }
 .auth .actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -824,7 +836,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.innerHTML = `
       <style>${CSS}</style>
       <button class="fab" id="fab" title="Электронная школа+ (Alt+E)" aria-label="Открыть Электронную школу+">
-        <span>ЭШ+</span><i class="fab-dot"></i>
+        ${capSvg(38)}<i class="fab-dot"></i>
       </button>
       <div id="shell"></div>
     `;
@@ -975,7 +987,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const auth = !!token();
     shadow.getElementById("topbar").innerHTML = `
       <div class="brand">
-        <div class="logo">ЭШ+</div>
+        <div class="logo">${capSvg(34)}</div>
         <div>
           <b>Электронная школа+</b>
           <small>${esc(state.school?.label || "быстрый журнал учителя")}</small>
@@ -1353,7 +1365,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function renderAuthView() {
     return `
       <div class="auth">
-        <div class="logo">ЭШ+</div>
+        <div class="logo">${capSvg(62)}</div>
         <h2>Войдите в электронную школу</h2>
         <p>Расширение использует вашу текущую сессию на staff.e-schools.by. Пароль никуда не передаётся и не сохраняется.</p>
         <div class="steps">
