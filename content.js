@@ -397,7 +397,7 @@ button { cursor: pointer; }
 .fab.live .fab-dot { display: block; }
 
 .overlay {
-  position: fixed; inset: 0; pointer-events: auto; display: flex; z-index: 2147483000;
+  position: fixed; inset: 0; pointer-events: auto; display: flex; z-index: 1;
   background: rgba(12, 14, 24, .42); backdrop-filter: blur(3px);
   padding: 22px; animation: fadeIn .16s ease;
 }
@@ -674,7 +674,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .pop {
   position: fixed; z-index: 40; width: 318px; background: var(--surface); color: var(--text);
   border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--shadow-lg); padding: 13px;
-  animation: slideUp .12s ease;
+  animation: slideUp .12s ease; pointer-events: auto;
 }
 .pop h4 { margin: 0; font-size: 13px; letter-spacing: -.2px; }
 .pop .sub { color: var(--muted); font-size: 11px; margin: 2px 0 10px; }
@@ -694,8 +694,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .pop .foot .btn { flex: 1; height: 32px; }
 
 /* Modal / drawer */
-.modal-back { position: fixed; inset: 0; z-index: 45; background: rgba(10, 12, 22, .5); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; }
+.modal-back { position: fixed; inset: 0; z-index: 45; background: rgba(10, 12, 22, .5); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; pointer-events: auto; }
 .modal {
+  position: fixed; inset: 0; margin: auto; z-index: 46; height: fit-content; pointer-events: auto;
   width: min(600px, 94vw); max-height: 88vh; overflow: auto; background: var(--surface); color: var(--text);
   border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow-lg); padding: 20px;
   animation: slideUp .16s ease;
@@ -707,12 +708,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .modal .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
 .modal .field .inp, .modal .field textarea { width: 100%; }
 
-.drawer-back { position: fixed; inset: 0; z-index: 42; background: rgba(10, 12, 22, .32); }
+.drawer-back { position: fixed; inset: 0; z-index: 42; background: rgba(10, 12, 22, .32); pointer-events: auto; }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92vw); z-index: 43;
   background: var(--surface); color: var(--text); border-left: 1px solid var(--line);
   box-shadow: -20px 0 50px rgba(10, 12, 22, .18); display: flex; flex-direction: column;
-  animation: drawerIn .18s ease;
+  animation: drawerIn .18s ease; pointer-events: auto;
 }
 @keyframes drawerIn { from { transform: translateX(24px); opacity: .6 } to { transform: none; opacity: 1 } }
 .drawer header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
