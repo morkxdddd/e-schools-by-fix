@@ -339,6 +339,19 @@
     allClasses: [],
     headTeacher: false,
     subjectClassId: null,
+    studentsPage: 0,
+    studentsSize: 10,
+    studentsTotal: 0,
+    studentsPages: 0,
+    studentsRows: [],
+    studentsSearch: "",
+    studentsAll: [],
+    studentsAllLoaded: false,
+    studentsAllPromise: null,
+    studentsReqId: 0,
+    studentsSearchTimer: null,
+    studentsLoading: false,
+    studentsError: null,
     cards: {},
     active: null,
     students: [],
@@ -1095,6 +1108,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
       <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
+      ${state.headTeacher ? `<button class="nav-item ${state.view === "students" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
       <div class="nav-label">Мои классы</div>
       <div id="class-list">
         ${list.length
@@ -1151,6 +1165,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "subjects":
         content = renderSubjectsView();
+        break;
+      case "students":
+        content = renderStudentsView();
         break;
       case "settings":
         content = renderSettingsView();
@@ -1210,6 +1227,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderMain();
     renderLayers();
     shadow.getElementById("main")?.scrollTo?.({ top: 0 });
+    if (view === "students" && state.headTeacher && !state.studentsRows.length && !state.studentsLoading && !state.studentsAllLoaded) {
+      loadStudentsPage(0);
+    }
   }
 
   /* ------------------------------------------------------------------ */
@@ -1591,7 +1611,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function renderNoAssignments() {
-    return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p></div>`;
+    return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p>${state.headTeacher ? `<div style="margin-top:12px"><button class="btn primary" data-act="view" data-view="students">${ic("users", 15)} Открыть учеников</button></div>` : ""}</div>`;
   }
 
   function renderClassesView() {
@@ -1667,6 +1687,340 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <span class="go">Открыть журнал →</span>
         </div>
       </button>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Ученики                                                            */
+  /* ------------------------------------------------------------------ */
+
+  function classLabelFrom(cls) {
+    if (!cls) return "—";
+    if (cls.level && cls.label) return `${cls.level} «${cls.label}»`;
+    return cls.class_number || "—";
+  }
+
+  function classLabels(list) {
+    const labels = [...new Set((list || []).map(classLabelFrom).filter((x) => x && x !== "—"))];
+    if (!labels.length) return "—";
+    if (labels.length <= 2) return labels.join(", ");
+    return `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
+  }
+
+  function studentCardName(s) {
+    if (!s) return "—";
+    if (s.surname || s.name || s.patronymic) return fullName(s);
+    return [s.last_name, s.first_name, s.middle_name].filter(Boolean).join(" ") || "—";
+  }
+
+  function dateLabel(value) {
+    if (!value) return "—";
+    return typeof value === "number" ? fmtDate(value) : String(value);
+  }
+
+  function statusLabel(status) {
+    const map = {
+      ACTIVE: "Активен",
+      EXCLUDED: "Отчислен",
+      MOVED: "Переведён",
+      GRADUATED: "Выпускник",
+    };
+    return map[status] || status || "—";
+  }
+
+  function studentsPageItems(page, pages) {
+    const set = new Set([0, pages - 1, page - 1, page, page + 1]);
+    const nums = [...set].filter((n) => n >= 0 && n < pages).sort((a, b) => a - b);
+    const out = [];
+    let prev = -2;
+    for (const n of nums) {
+      if (prev >= 0 && n - prev > 1) out.push("…");
+      out.push(n);
+      prev = n;
+    }
+    return out;
+  }
+
+  function studentMatchesQuery(s, query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const classes = Array.isArray(s.classes) ? s.classes : [];
+    const classText = classes
+      .map((c) => [c.class_number, c.level, c.label].filter(Boolean).join(" "))
+      .join(" ");
+    const haystack = [studentCardName(s), classText, statusLabel(s.status)]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(q);
+  }
+
+  function applyStudentsFilter() {
+    const query = state.studentsSearch.trim();
+    const list = query ? state.studentsAll.filter((s) => studentMatchesQuery(s, query)) : state.studentsAll;
+    const size = state.studentsSize;
+    const pages = Math.max(0, Math.ceil(list.length / size));
+    const page = Math.min(Math.max(0, state.studentsPage), Math.max(0, pages - 1));
+    state.studentsPage = page;
+    state.studentsTotal = list.length;
+    state.studentsPages = pages;
+    state.studentsRows = list.slice(page * size, page * size + size);
+  }
+
+  function studentsSummary() {
+    const total = state.studentsTotal || 0;
+    if (state.studentsSearch.trim()) {
+      return total ? `Найдено ${total} ${plural(total, "обучающийся", "обучающихся", "обучающихся")}` : "Ничего не найдено";
+    }
+    return total ? `${total} ${plural(total, "обучающийся", "обучающихся", "обучающихся")}` : "Список обучающихся";
+  }
+
+  function renderStudentsResults() {
+    const total = state.studentsTotal || 0;
+    const size = state.studentsSize;
+    const page = state.studentsPage;
+    const pages = state.studentsPages;
+    const from = total ? page * size + 1 : 0;
+    const to = Math.min(total, (page + 1) * size);
+    const query = state.studentsSearch.trim();
+    let body;
+    if (state.studentsLoading && !state.studentsRows.length) {
+      body = `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Загружаем учеников…</h3><p class="muted" style="margin:0">Это может занять несколько секунд.</p></div>`;
+    } else if (state.studentsError) {
+      body = `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Не удалось загрузить список</h3><p class="muted" style="margin:0">${esc(state.studentsError)}</p><div style="margin-top:12px"><button class="btn" data-act="refresh">${ic("refresh", 15)} Повторить</button></div></div>`;
+    } else if (!state.studentsRows.length) {
+      body = query
+        ? `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ничего не найдено</h3><p class="muted" style="margin:0">Попробуйте другую фамилию или класс.</p></div>`
+        : `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ученики не найдены</h3><p class="muted" style="margin:0">В школе нет активных обучающихся или нет прав на просмотр.</p></div>`;
+    } else {
+      body = `
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="num">№</th>
+                <th>ФИО обучающегося</th>
+                <th>Класс</th>
+                <th>Дата рождения</th>
+                <th>Статус</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.studentsRows.map((s, i) => `
+                <tr>
+                  <td class="num">${page * size + i + 1}</td>
+                  <td><b>${esc(studentCardName(s))}</b></td>
+                  <td>${esc(classLabels(s.classes))}</td>
+                  <td>${esc(dateLabel(s.birthdate))}</td>
+                  <td><span class="pill">${esc(statusLabel(s.status))}</span></td>
+                  <td style="text-align:right"><button class="btn sm" data-act="open-student" data-id="${esc(s.profile_id)}">Карточка</button></td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    }
+    const pager = pages > 1
+      ? `<div class="grid-toolbar" style="justify-content:center;margin-top:12px">
+          <button class="btn sm" data-act="students-page" data-page="${page - 1}" ${page <= 0 ? "disabled" : ""}>← Назад</button>
+          ${studentsPageItems(page, pages).map((n) => n === "…"
+            ? `<span class="muted">…</span>`
+            : `<button class="btn sm" data-act="students-page" data-page="${n}" ${n === page ? "disabled" : ""}>${n + 1}</button>`).join("")}
+          <button class="btn sm" data-act="students-page" data-page="${page + 1}" ${page >= pages - 1 ? "disabled" : ""}>Вперёд →</button>
+        </div>`
+      : "";
+    return `
+      <div class="grid-toolbar" style="margin-bottom:10px">
+        <span class="muted">${total ? `Показаны ${from}–${to} из ${total}` : query ? "Ничего не найдено" : "Данные ещё не загружены"}</span>
+        <span class="grow"></span>
+        <span class="pill">${ic("users", 13)} Режим завуча</span>
+      </div>
+      ${body}
+      ${pager}
+    `;
+  }
+
+  function refreshStudentsResults() {
+    if (!state.open || state.view !== "students") return;
+    const box = shadow.getElementById("students-results");
+    if (box) box.innerHTML = renderStudentsResults();
+    else renderMain();
+    const summary = shadow.getElementById("students-summary");
+    if (summary) summary.textContent = studentsSummary();
+  }
+
+  function renderStudentsView() {
+    if (!state.headTeacher) {
+      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Раздел недоступен</h3><p class="muted" style="margin:0">Список учеников школы доступен завучу.</p></div>`;
+    }
+    const size = state.studentsSize;
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>Ученики</h2>
+          <p><span id="students-summary">${esc(studentsSummary())}</span>${state.school?.label ? ` · ${esc(state.school.label)}` : ""}</p>
+        </div>
+        <div class="head-actions">
+          <input class="inp" type="search" data-act="students-search" placeholder="Поиск по ФИО или классу…" value="${esc(state.studentsSearch)}" style="width:240px">
+          <select class="select" data-act="students-size" title="Учеников на странице">
+            ${[10, 20, 50].map((n) => `<option value="${n}" ${n === size ? "selected" : ""}>${n} на странице</option>`).join("")}
+          </select>
+          <button class="btn" data-act="refresh" ${state.studentsLoading ? "disabled" : ""}>${ic("refresh", 15)} Обновить</button>
+        </div>
+      </div>
+      <div id="students-results">${renderStudentsResults()}</div>
+    `;
+  }
+
+  async function ensureAllStudents() {
+    if (state.studentsAllLoaded) return state.studentsAll;
+    if (state.studentsAllPromise) return state.studentsAllPromise;
+    state.studentsAllPromise = (async () => {
+      const all = [];
+      let page = 0;
+      let pages = 1;
+      do {
+        const data = await api(`/institution/schools/${state.school.id}/students/page?q=${encodeURIComponent("{}")}&page=${page}&size=500`);
+        all.push(...(Array.isArray(data?.content) ? data.content : []));
+        pages = Number(data?.total_pages) || 1;
+        page += 1;
+      } while (page < pages);
+      let byStudent = {};
+      if (all.length && state.year?.uuid) {
+        byStudent = await api(`/education/planning/schools/${state.school.id}/classes/by_students`, {
+          method: "POST",
+          body: { school_period: state.year.uuid, students: all.map((s) => s.profile_id) },
+        });
+      }
+      state.studentsAll = all.map((s) => ({
+        ...s,
+        classes: Array.isArray(byStudent?.[s.profile_id]) ? byStudent[s.profile_id] : [],
+      }));
+      state.studentsAllLoaded = true;
+      return state.studentsAll;
+    })();
+    try {
+      return await state.studentsAllPromise;
+    } finally {
+      state.studentsAllPromise = null;
+    }
+  }
+
+  async function loadStudentsPage(page = state.studentsPage) {
+    if (!state.headTeacher) return;
+    const size = state.studentsSize;
+    const req = ++state.studentsReqId;
+    const query = state.studentsSearch.trim();
+    const safePage = Math.max(0, Number(page) || 0);
+    state.studentsLoading = true;
+    state.studentsError = null;
+    state.studentsPage = safePage;
+    refreshStudentsResults();
+    try {
+      if (query || state.studentsAllLoaded) {
+        await ensureAllStudents();
+        if (req !== state.studentsReqId) return;
+        applyStudentsFilter();
+      } else {
+        const data = await api(`/institution/schools/${state.school.id}/students/page?q=${encodeURIComponent("{}")}&page=${safePage}&size=${size}`);
+        if (req !== state.studentsReqId) return;
+        const content = Array.isArray(data?.content) ? data.content : [];
+        state.studentsTotal = Number(data?.total_elements) || 0;
+        state.studentsPages = Number(data?.total_pages) || Math.ceil(state.studentsTotal / size) || 0;
+        let byStudent = {};
+        if (content.length && state.year?.uuid) {
+          byStudent = await api(`/education/planning/schools/${state.school.id}/classes/by_students`, {
+            method: "POST",
+            body: { school_period: state.year.uuid, students: content.map((s) => s.profile_id) },
+          });
+          if (req !== state.studentsReqId) return;
+        }
+        state.studentsRows = content.map((s) => ({
+          ...s,
+          classes: Array.isArray(byStudent?.[s.profile_id]) ? byStudent[s.profile_id] : [],
+        }));
+      }
+    } catch (e) {
+      if (req !== state.studentsReqId) return;
+      state.studentsRows = [];
+      if (e instanceof AuthError) {
+        state.authError = true;
+      } else {
+        state.studentsError = e?.message || "Неизвестная ошибка";
+      }
+    } finally {
+      if (req === state.studentsReqId) {
+        state.studentsLoading = false;
+        refreshStudentsResults();
+      }
+    }
+  }
+
+  function reloadStudents() {
+    state.studentsAll = [];
+    state.studentsAllLoaded = false;
+    state.studentsAllPromise = null;
+    state.studentsPage = 0;
+    state.studentsRows = [];
+    loadStudentsPage(0);
+  }
+
+  async function openStudentCard(profileId) {
+    const row = state.studentsRows.find((s) => s.profile_id === profileId);
+    if (!row) return;
+    state.modal = {
+      studentId: profileId,
+      title: "Карточка обучающегося",
+      sub: studentCardName(row),
+      body: `<div class="empty"><p class="muted" style="margin:0">Загружаем карточку…</p></div>`,
+      cancelLabel: "Закрыть",
+    };
+    renderModal();
+    try {
+      const s = await api(`/institution/schools/${state.school.id}/students/${profileId}`);
+      if (state.modal?.studentId !== profileId) return;
+      state.modal = {
+        ...state.modal,
+        title: studentCardName(s),
+        sub: `${classLabels(row.classes)} · ${statusLabel(s.status)}`,
+        body: renderStudentCardBody(s, row.classes),
+      };
+    } catch (e) {
+      if (state.modal?.studentId !== profileId) return;
+      state.modal = {
+        ...state.modal,
+        body: `<div class="empty"><p class="muted" style="margin:0">${esc(e?.message || "Не удалось загрузить карточку")}</p></div>`,
+      };
+    }
+    renderModal();
+  }
+
+  function renderStudentCardBody(s, classes) {
+    const address = [
+      s.address_post_index,
+      s.address_region,
+      s.address_district,
+      s.address_settlement,
+      s.address_street_type_name,
+      s.address_street,
+      s.address_house,
+      s.address_housing,
+      s.address_building_number,
+    ].filter(Boolean).join(", ");
+    const rows = [
+      ["Класс", classLabels(classes)],
+      ["Дата рождения", dateLabel(s.birthdate)],
+      ["Пол", s.gender],
+      ["Статус", statusLabel(s.status)],
+      ["Дата зачисления", dateLabel(s.dt_admission)],
+      ["Адрес", address],
+      ["Телефон", s.phone_number],
+      ["Гражданство", s.citizenship],
+      ["Группа здоровья", s.health_group],
+      ["Форма обучения", s.form_education],
+      ["Иностранные языки", Array.isArray(s.foreign_languages) ? s.foreign_languages.join(", ") : s.foreign_languages],
+    ];
+    return `<div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px;font-size:12.5px;line-height:1.45">
+      ${rows.map(([k, v]) => `<div class="muted">${esc(k)}</div><div>${esc(v || "—")}</div>`).join("")}
+    </div>`;
   }
 
   /* ------------------------------------------------------------------ */
@@ -2475,7 +2829,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         state.subjectClassId = el.dataset.class;
         setView("subjects");
         break;
+      case "students-page":
+        loadStudentsPage(Number(el.dataset.page));
+        break;
+      case "open-student":
+        openStudentCard(el.dataset.id);
+        break;
       case "refresh":
+        if (state.view === "students") {
+          reloadStudents();
+          break;
+        }
         if (hasUnsaved()) {
           toast("Сначала сохраните или отмените изменения", "err");
           break;
@@ -2619,6 +2983,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       renderTopbar();
       renderMain();
     }
+    if (el.dataset.act === "students-size") {
+      state.studentsSize = Number(el.value) || 10;
+      state.studentsPage = 0;
+      if (state.studentsAllLoaded) {
+        applyStudentsFilter();
+        refreshStudentsResults();
+      } else {
+        state.studentsRows = [];
+        loadStudentsPage(0);
+      }
+    }
   }
 
   function onShellInput(e) {
@@ -2633,6 +3008,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       $$(".jgrid tbody tr", shadow).forEach((tr) => {
         tr.style.display = !q || (tr.dataset.name || "").includes(q) ? "" : "none";
       });
+    }
+    if (el.dataset.act === "students-search") {
+      state.studentsSearch = el.value;
+      state.studentsPage = 0;
+      clearTimeout(state.studentsSearchTimer);
+      if (state.studentsAllLoaded) {
+        applyStudentsFilter();
+        refreshStudentsResults();
+      } else {
+        state.studentsSearchTimer = setTimeout(() => loadStudentsPage(0), 250);
+      }
     }
   }
 
