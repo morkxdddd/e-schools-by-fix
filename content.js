@@ -325,6 +325,7 @@
     popoverOpenedAt: 0,
     hover: null,
     hoverKey: null,
+    hotCol: null,
     modal: null,
     drawer: null,
     toast: null,
@@ -640,6 +641,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid thead th.col-student { z-index: 6; background: var(--surface2); }
 .jgrid tbody tr:hover td { background: var(--hover); }
 .jgrid tbody tr:hover td.col-student { background: var(--hover); }
+.jgrid td.col-hot { background: var(--hover); }
+.jgrid th.lesson.col-hot { background: var(--hover); color: var(--text); }
 .jgrid tbody tr.inactive td { opacity: .5; }
 .jgrid tbody tr.inactive .cell { pointer-events: none; }
 .jgrid td { text-align: center; height: 44px; }
@@ -940,6 +943,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.drawer = null;
       state.hover = null;
       state.hoverKey = null;
+      state.hotCol = null;
       state.navOpen = false;
       if (state.loginPoll) {
         clearInterval(state.loginPoll);
@@ -1005,6 +1009,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function setNav(open) {
     state.navOpen = !!open;
     shadow.querySelector(".app")?.classList.toggle("nav-open", state.navOpen);
+  }
+
+  function setHotColumn(ci) {
+    if (state.hotCol === ci) return;
+    state.hotCol = ci;
+    shadow.querySelectorAll(".jgrid .col-hot").forEach((el) => el.classList.remove("col-hot"));
+    if (ci === null || ci === undefined || Number.isNaN(ci)) return;
+    shadow.querySelector(`.jgrid th.lesson[data-c="${ci}"]`)?.classList.add("col-hot");
+    shadow.querySelectorAll(`.jgrid .cell[data-c="${ci}"]`).forEach((cell) => cell.closest("td")?.classList.add("col-hot"));
   }
 
   function renderTopbar() {
@@ -1155,6 +1168,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.drawer = null;
     state.hover = null;
     state.hoverKey = null;
+    state.hotCol = null;
     renderSidebar();
     renderMain();
     renderLayers();
@@ -1334,6 +1348,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.lessonChanges.clear();
     state.finalChanges.clear();
     state.sel.clear();
+    state.hover = null;
+    state.hoverKey = null;
+    state.hotCol = null;
     resetScroll();
     renderSidebar();
     renderMain();
@@ -1702,8 +1719,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               <th title="Пропуски">Проп.</th>
               <th title="Количество отметок">Отм.</th>
               <th title="Средний балл">Средн.</th>
-              ${lessons.map((l) => `
-                <th class="lesson ${isWeekend(l.start_ts) ? "weekend" : ""}" title="${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}${l.type ? " · " + esc(LESSON_TYPES[l.type] || l.type) : ""}">
+              ${lessons.map((l, ci) => `
+                <th class="lesson ${isWeekend(l.start_ts) ? "weekend" : ""} ${state.hotCol === ci ? "col-hot" : ""}" data-c="${ci}" title="${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}${l.type ? " · " + esc(LESSON_TYPES[l.type] || l.type) : ""}">
                   <div class="d">${fmtDay(l.start_ts)}</div>
                   <div class="w">${weekday(l.start_ts)} · ${esc(String(l.number || ""))}</div>
                 </th>`).join("")}
@@ -1748,7 +1765,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const title = m
       ? [m.mark, m.type ? MARK_TYPES[m.type] || m.type : "", m.comment || ""].filter(Boolean).join(" · ")
       : "Поставить отметку";
-    return `<td>
+    return `<td class="${state.hotCol === ci ? "col-hot" : ""}">
       <button class="cell ${staged ? "staged" : ""} ${sel ? "sel" : ""}" data-act="cell" data-l="${lesson.uuid}" data-s="${student.id}" data-r="${ri}" data-c="${ci}" title="${esc(title)}">
         ${m ? `<span class="chip ${tone}">${esc(m.mark)}</span>` : `<span class="plus">+</span>`}
       </button>
@@ -2231,19 +2248,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("scroll", () => {
       state.hover = null;
       state.hoverKey = null;
+      setHotColumn(null);
       if (state.popover && Date.now() - (state.popoverOpenedAt || 0) > 400) closePopover();
     }, true);
     shadow.addEventListener("pointerover", (e) => {
-      const cell = e.target.closest?.('.cell[data-act="cell"]');
+      const cell = e.target.closest?.('.cell[data-act="cell"]') || e.target.closest?.("td")?.querySelector?.('.cell[data-act="cell"]');
       const key = cell ? `${cell.dataset.l}:${cell.dataset.s}` : null;
       if (key === state.hoverKey) return;
       state.hoverKey = key;
       state.hover = cell ? { l: cell.dataset.l, s: cell.dataset.s } : null;
+      setHotColumn(cell ? Number(cell.dataset.c) : null);
     });
     shadow.addEventListener("pointerout", (e) => {
       if (e.relatedTarget?.closest?.('.cell[data-act="cell"]')) return;
       state.hover = null;
       state.hoverKey = null;
+      setHotColumn(null);
     });
     document.addEventListener("keydown", onGridKey, true);
   }
