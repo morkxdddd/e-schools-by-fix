@@ -323,6 +323,8 @@
     saveProgress: null,
     popover: null,
     popoverOpenedAt: 0,
+    hover: null,
+    hoverKey: null,
     modal: null,
     drawer: null,
     toast: null,
@@ -499,6 +501,7 @@ button { cursor: pointer; }
 .brand b { font-size: 14px; letter-spacing: -.2px; }
 .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: -1px; }
 .topbar .spacer { flex: 1; }
+.nav-trigger { flex: none; }
 .icon-btn {
   width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px;
   border: 1px solid transparent; background: transparent; color: var(--muted);
@@ -935,6 +938,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.popover = null;
       state.modal = null;
       state.drawer = null;
+      state.hover = null;
+      state.hoverKey = null;
       state.navOpen = false;
       if (state.loginPoll) {
         clearInterval(state.loginPoll);
@@ -1017,10 +1022,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <small>${esc(state.school?.label || "быстрый журнал учителя")}</small>
         </div>
       </div>
+      ${state.fullscreen ? `<button class="btn nav-trigger" data-act="nav" title="Разделы журнала">${ic("menu", 15)} Разделы</button>` : ""}
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
-      ${state.fullscreen ? `<button class="icon-btn" data-act="nav" title="Разделы журнала">${ic("menu", 17)}</button>` : ""}
       <button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
@@ -1148,6 +1153,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.popover = null;
     state.modal = null;
     state.drawer = null;
+    state.hover = null;
+    state.hoverKey = null;
     renderSidebar();
     renderMain();
     renderLayers();
@@ -1480,7 +1487,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>Выберите класс и предмет, чтобы открыть журнал</p>
         </div>
         <div class="head-actions">
-          ${state.fullscreen ? `<button class="btn" data-act="nav" title="Разделы журнала">${ic("menu", 15)} Разделы</button>` : ""}
           ${state.headTeacher ? `<button class="btn" data-act="view" data-view="classes">${ic("users", 15)} Все классы (${state.allClasses.length})</button>` : ""}
           <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
         </div>
@@ -1668,7 +1674,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>${esc(quarterLabel(state.quarter))} · ${students.length} ${plural(students.length, "ученик", "ученика", "учеников")} · ${lessons.length} ${plural(lessons.length, "урок", "урока", "уроков")}</p>
         </div>
         <div class="head-actions">
-          ${state.fullscreen ? `<button class="btn" data-act="nav" title="Разделы журнала">${ic("menu", 15)} Разделы</button>` : ""}
           <select class="select" data-act="quarter">${qOpts}</select>
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
           <button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>
@@ -2224,8 +2229,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("change", onShellChange);
     shadow.addEventListener("input", onShellInput);
     shadow.addEventListener("scroll", () => {
+      state.hover = null;
+      state.hoverKey = null;
       if (state.popover && Date.now() - (state.popoverOpenedAt || 0) > 400) closePopover();
     }, true);
+    shadow.addEventListener("pointerover", (e) => {
+      const cell = e.target.closest?.('.cell[data-act="cell"]');
+      const key = cell ? `${cell.dataset.l}:${cell.dataset.s}` : null;
+      if (key === state.hoverKey) return;
+      state.hoverKey = key;
+      state.hover = cell ? { l: cell.dataset.l, s: cell.dataset.s } : null;
+    });
+    shadow.addEventListener("pointerout", (e) => {
+      if (e.relatedTarget?.closest?.('.cell[data-act="cell"]')) return;
+      state.hover = null;
+      state.hoverKey = null;
+    });
     document.addEventListener("keydown", onGridKey, true);
   }
 
@@ -3067,19 +3086,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.view !== "journal") return;
     const students = visibleStudents();
     const lessons = state.lessons;
-    let r;
-    let c;
+    let r = -1;
+    let c = -1;
     if (pop?.type === "mark") {
       r = students.findIndex((s) => s.id === pop.studentId);
       c = lessons.findIndex((l) => l.uuid === pop.lessonId);
     } else {
-      r = students.findIndex((s) => s.id === state.focus?.s);
-      c = lessons.findIndex((l) => l.uuid === state.focus?.l);
+      const target = state.hover || state.focus;
+      r = students.findIndex((s) => s.id === target?.s);
+      c = lessons.findIndex((l) => l.uuid === target?.l);
+      if ((r < 0 || c < 0) && state.hover) {
+        r = students.findIndex((s) => s.id === state.focus?.s);
+        c = lessons.findIndex((l) => l.uuid === state.focus?.l);
+      }
     }
     if (r < 0 || c < 0) return;
     const lesson = lessons[c];
     const student = students[r];
     if (!isActiveStudent(student)) return;
+    state.focus = { l: lesson.uuid, s: student.id };
 
     /* Отметка из меню: применяем с выбранными типом и комментарием */
     if (mark || isDeleteKey) {
