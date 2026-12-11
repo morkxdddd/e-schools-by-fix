@@ -72,7 +72,6 @@
   const MONTHS_FULL = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 
   const DEFAULTS = {
-    dryRun: true,
     confirmSave: true,
     theme: "auto",
     lastAssignment: null,
@@ -84,14 +83,12 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const esc = (v) =>
     String(v ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
-  const uid = () => Math.random().toString(36).slice(2, 10);
 
   function fmtDate(ts) {
     if (!ts) return "";
@@ -419,7 +416,7 @@ button { cursor: pointer; }
 }
 
 /* Light theme */
-.app[data-theme="light"] {
+[data-theme="light"] {
   --bg: #f6f7fb; --surface: #ffffff; --surface2: #f9fafc; --text: #161827; --muted: #6c7185;
   --line: #e7e9f2; --line2: #eff1f7; --hover: #f3f4fa; --primary: #5b4bff; --primary2: #7c5cff;
   --primary-soft: #eeecff; --primary-text: #4a3aeb; --success: #0f9d6b; --success-soft: #e6f7ef;
@@ -434,7 +431,7 @@ button { cursor: pointer; }
   --mark-abs-bg: #eef0f5; --mark-abs-fg: #656b7e;
 }
 /* Dark theme */
-.app[data-theme="dark"] {
+[data-theme="dark"] {
   --bg: #0f1118; --surface: #161923; --surface2: #1b1f2b; --text: #e9ebf3; --muted: #9aa1b5;
   --line: #262b39; --line2: #202532; --hover: #1d2230; --primary: #8b7bff; --primary2: #a78bfa;
   --primary-soft: #262347; --primary-text: #b7acff; --success: #34d399; --success-soft: #123227;
@@ -465,14 +462,6 @@ button { cursor: pointer; }
 .brand b { font-size: 14px; letter-spacing: -.2px; }
 .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: -1px; }
 .topbar .spacer { flex: 1; }
-.chip-btn {
-  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px;
-  border-radius: 10px; border: 1px solid var(--line); background: var(--surface2);
-  color: var(--text); font-size: 12.5px; font-weight: 550;
-}
-.chip-btn:hover { background: var(--hover); }
-.chip-btn.warn { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); background: var(--warning-soft); }
-.chip-btn.ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 30%, var(--line)); background: var(--success-soft); }
 .icon-btn {
   width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px;
   border: 1px solid transparent; background: transparent; color: var(--muted);
@@ -650,25 +639,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .savebar .cnt { font-weight: 700; font-size: 12.5px; }
 .savebar .grow { flex: 1; }
 .savebar .hint { color: var(--muted); font-size: 11.5px; }
-.mode-bar {
-  display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 12px;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--surface2);
-  font-size: 12px;
-}
-.mode-bar.warn { color: var(--warning); background: var(--warning-soft); border-color: color-mix(in srgb, var(--warning) 30%, var(--line)); }
-.mode-bar.ok { color: var(--success); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, var(--line)); }
-.mode-bar .grow { flex: 1; }
-.mode-bar .txt { color: var(--text); opacity: .85; }
-.mode-bar b { font-weight: 700; }
-.mode-bar .btn { background: transparent; }
-.seg { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); }
-.seg button {
-  border: 0; border-radius: 7px; padding: 6px 11px; font-size: 11.5px; font-weight: 600;
-  background: transparent; color: var(--muted);
-}
-.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
-.seg button.live.on { color: var(--success); }
-.seg button.test.on { color: var(--warning); }
 
 /* Popover */
 .pop {
@@ -812,7 +782,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .overlay { padding: 0; }
   .app { border-radius: 0; height: 100%; }
   .topbar { padding: 0 10px; gap: 8px; }
-  .chip-btn { padding: 0 8px; font-size: 11px; }
   .brand b { font-size: 12.5px; }
   .brand .logo { width: 30px; height: 30px; font-size: 11px; }
 }
@@ -868,6 +837,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function renderShell() {
     const shell = shadow.getElementById("shell");
     const fab = shadow.getElementById("fab");
+    shell.dataset.theme = themeValue();
     if (fab) fab.style.display = state.open ? "none" : "grid";
     if (!state.open) {
       shell.innerHTML = "";
@@ -1002,10 +972,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </div>
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
-      <button class="chip-btn ${state.settings.dryRun ? "warn" : "ok"}" data-act="toggle-dry" aria-pressed="${state.settings.dryRun ? "false" : "true"}" title="${state.settings.dryRun ? "Тестовый режим: изменения не отправляются на сервер. Нажмите, чтобы включить боевой режим." : "Боевой режим: изменения сохраняются на сервере. Нажмите, чтобы вернуть тестовый режим."}">
-        ${ic(state.settings.dryRun ? "alert" : "zap", 14)}
-        ${state.settings.dryRun ? "Тестовый режим" : "Боевой режим"}
-      </button>
+      <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
       ${me ? `<div class="user"><div class="avatar">${esc(initials)}</div><div class="meta"><b>${esc(me.full_name)}</b><span>${esc(me.position || "учитель")}</span></div></div>` : ""}
@@ -1037,7 +1004,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <div class="foot">
         <b>Alt + E</b> — открыть/закрыть<br>
         <b>Ctrl + S</b> — сохранить изменения<br>
-        ${state.settings.dryRun ? "Сейчас включён <b>тестовый режим</b>: данные не меняются." : "<b>Боевой режим</b>: изменения сохраняются в журнал."}
+        Изменения сохраняются в электронный журнал.
       </div>
     `;
   }
@@ -1087,27 +1054,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       default:
         content = renderDashboardView();
     }
-    main.innerHTML = `${renderModeBar()}${content}`;
-  }
-
-  function renderModeBar() {
-    if (state.view === "settings") return "";
-    if (state.settings.dryRun) {
-      return `
-        <div class="mode-bar warn">
-          <b>Тестовый режим</b>
-          <span class="txt">Изменения видны в интерфейсе, но на сервер не отправляются.</span>
-          <span class="grow"></span>
-          <button class="btn sm" data-act="toggle-dry">Включить боевой режим</button>
-        </div>`;
-    }
-    return `
-      <div class="mode-bar ok">
-        <b>Боевой режим</b>
-        <span class="txt">После нажатия «Сохранить на сервер» изменения уйдут в электронный журнал.</span>
-        <span class="grow"></span>
-        <button class="btn sm" data-act="toggle-dry">Вернуть тестовый режим</button>
-      </div>`;
+    main.innerHTML = content;
   }
 
   function setView(view) {
@@ -1741,7 +1688,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <span class="grow"></span>
         ${state.saving ? `<span class="hint">Сохраняем…</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
         <button class="btn" data-act="discard-${kind}">Отменить</button>
-        <button class="btn primary" data-act="save-${kind}" ${state.saving ? "disabled" : ""}>${ic("save", 14)} ${state.settings.dryRun ? "Проверить" : "Сохранить на сервер"}</button>
+        <button class="btn primary" data-act="save-${kind}" ${state.saving ? "disabled" : ""}>${ic("save", 14)} Сохранить на сервер</button>
       </div>`;
   }
 
@@ -2041,18 +1988,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </div>
 
         <div class="panel">
-          <h3>Режим сохранения</h3>
-          <p class="sub">По умолчанию включён тестовый режим. Переключение в боевой — только после подтверждения.</p>
-          <div class="switch">
-            <div class="txt">
-              <b>Куда сохранять изменения</b>
-              <span>${state.settings.dryRun ? "Сейчас: предпросмотр, сервер не меняется" : "Сейчас: изменения уходят в электронный журнал"}</span>
-            </div>
-            <div class="seg" role="group" aria-label="Режим сохранения">
-              <button class="test ${state.settings.dryRun ? "on" : ""}" data-act="set-mode" data-mode="test" aria-pressed="${state.settings.dryRun ? "true" : "false"}">Тест</button>
-              <button class="live ${state.settings.dryRun ? "" : "on"}" data-act="set-mode" data-mode="live" aria-pressed="${state.settings.dryRun ? "false" : "true"}">Боевой</button>
-            </div>
-          </div>
+          <h3>Сохранение</h3>
+          <p class="sub">Изменения отправляются в электронный журнал сразу после подтверждения.</p>
           <div class="switch">
             <div class="txt"><b>Подтверждать сохранение</b><span>Спрашивать перед отправкой пачки изменений</span></div>
             <button class="toggle ${state.settings.confirmSave ? "on" : ""}" data-act="set-setting" data-key="confirmSave" aria-label="Подтверждение"></button>
@@ -2069,10 +2006,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
         <div class="panel" style="grid-column:1/-1">
           <h3>Журнал действий</h3>
-          <p class="sub">Каждое сохранение фиксируется локально. В тестовом режиме запросы не уходят на сервер.</p>
+          <p class="sub">Каждое сохранение фиксируется локально.</p>
           <div class="audit" id="audit-box">
             ${state.audit.length
-              ? state.audit.map((e) => `<div class="e"><b>${new Date(e.at).toLocaleString("ru-RU")}</b> · ${esc(e.method || "GET")} ${esc(e.path || "")} ${e.dryRun ? "· <span style='color:var(--warning)'>тест</span>" : e.status ? "· " + e.status : ""}${e.error ? " · " + esc(e.error) : ""}</div>`).join("")
+              ? state.audit.map((e) => `<div class="e"><b>${new Date(e.at).toLocaleString("ru-RU")}</b> · ${esc(e.method || "GET")} ${esc(e.path || "")} ${e.status ? "· " + e.status : ""}${e.error ? " · " + esc(e.error) : ""}</div>`).join("")
               : `<div class="muted">Пока пусто</div>`}
           </div>
           <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -2213,9 +2150,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "settings":
         setView("settings");
         break;
-      case "toggle-dry":
-        requestDryRun(!state.settings.dryRun);
-        break;
       case "view":
         setView(el.dataset.view);
         break;
@@ -2325,15 +2259,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         state.finalChanges.clear();
         renderMain();
         break;
-      case "set-mode":
-        requestDryRun(el.dataset.mode !== "live");
-        break;
       case "set-setting": {
         const key = el.dataset.key;
-        if (key === "dryRun") {
-          requestDryRun(!state.settings.dryRun);
-          break;
-        }
         writeSettings({ [key]: !state.settings[key] });
         renderTopbar();
         renderSidebar();
@@ -2403,31 +2330,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function applyTheme() {
     const app = shadow?.querySelector(".app");
     if (app) app.dataset.theme = themeValue();
-  }
-
-  function requestDryRun(nextDryRun) {
-    if (nextDryRun) {
-      writeSettings({ dryRun: true });
-      renderTopbar();
-      renderSidebar();
-      renderMain();
-      toast("Тестовый режим включён: изменения не отправляются на сервер");
-      return;
-    }
-    const pending = state.changes.size + state.lessonChanges.size + state.finalChanges.size;
-    confirmDialog({
-      title: "Включить боевой режим?",
-      sub: `Изменения будут сохраняться в электронном журнале. Это реальные отметки, темы и итоговые: перед нажатием «Сохранить» проверьте класс, ученика и дату.${pending ? ` В черновике уже ${pending} ${plural(pending, "изменение", "изменения", "изменений")} — автоматически они не отправятся, но останутся в панели.` : ""}`,
-      okLabel: "Включить боевой режим",
-      danger: true,
-    }).then((ok) => {
-      if (!ok) return;
-      writeSettings({ dryRun: false });
-      renderTopbar();
-      renderSidebar();
-      renderMain();
-      toast("Боевой режим включён: изменения будут сохраняться на сервере", "ok");
-    });
+    const shell = shadow?.getElementById("shell");
+    if (shell) shell.dataset.theme = themeValue();
   }
 
   function onCellClick(el, e) {
@@ -2572,7 +2476,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const withMark = targets.filter(({ lesson, student }) => lesson.student_marks?.[student.id]?.mark).length;
       const ok = await confirmDialog({
         title: "Очистить отметки?",
-        sub: `Будет очищено ${targets.length} ${plural(targets.length, "ячейка", "ячейки", "ячеек")}${withMark ? `, из них с отметкой: ${withMark}` : ""}. Изменения попадут в черновик и сохранятся только после отдельного нажатия «${state.settings.dryRun ? "Проверить" : "Сохранить"}».`,
+        sub: `Будет очищено ${targets.length} ${plural(targets.length, "ячейка", "ячейки", "ячеек")}${withMark ? `, из них с отметкой: ${withMark}` : ""}. Изменения попадут в черновик и сохранятся на сервере только после нажатия «Сохранить на сервер».`,
         okLabel: "Очистить",
         danger: true,
       });
@@ -2646,33 +2550,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return { method: "POST", path: base, body, status: 200 };
   }
 
-  function applyDryRunMark(ch) {
-    if (ch.delete) {
-      if (ch.lesson.student_marks) delete ch.lesson.student_marks[ch.student.id];
-      return;
-    }
-    if (!ch.lesson.student_marks) ch.lesson.student_marks = {};
-    ch.lesson.student_marks[ch.student.id] = {
-      ...(ch.lesson.student_marks[ch.student.id] || {}),
-      uuid: ch.existing?.uuid || `dry-${uid()}`,
-      dt_update: ch.existing?.dt_update || Date.now(),
-      student_id: ch.student.id,
-      mark: ch.mark,
-      kind: ch.kind,
-      type: ch.type,
-      comment: ch.comment,
-    };
-  }
-
   async function saveJournalChanges() {
     if (state.saving || !state.changes.size) return;
     const entries = [...state.changes.entries()];
     if (state.settings.confirmSave) {
       const ok = await confirmDialog({
-        title: state.settings.dryRun ? "Проверить изменения?" : "Сохранить на сервере?",
-        sub: `${entries.length} ${plural(entries.length, "изменение", "изменения", "изменений")} в журнале ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. ${state.settings.dryRun ? "Тестовый режим: на сервер ничего не уйдёт." : "Боевой режим: изменения будут отправлены в электронный журнал."}`,
-        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить на сервер",
-        danger: !state.settings.dryRun,
+        title: "Сохранить на сервере?",
+        sub: `${entries.length} ${plural(entries.length, "изменение", "изменения", "изменений")} в журнале ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. Изменения будут отправлены в электронный журнал.`,
+        okLabel: "Сохранить на сервер",
+        danger: true,
       });
       if (!ok) return;
     }
@@ -2684,20 +2570,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     let lastErr = null;
     for (const [key, ch] of entries) {
       try {
-        if (state.settings.dryRun) {
-          applyDryRunMark(ch);
-          await audit({ method: ch.delete ? "DELETE" : ch.existing?.uuid ? "PUT" : "POST", path: `/marks/${ch.lesson.uuid}/${ch.student.id}`, body: { mark: ch.mark, kind: ch.kind, type: ch.type }, dryRun: true, status: "test" });
-          await sleep(35);
-        } else {
-          const info = await applyMarkChange(ch);
-          await audit({ ...info, dryRun: false, ok: true });
-        }
+        const info = await applyMarkChange(ch);
+        await audit({ ...info, ok: true });
         state.changes.delete(key);
         done++;
       } catch (err) {
         failed++;
         lastErr = err;
-        await audit({ method: "POST", path: `/marks/${ch.lesson.uuid}`, body: { mark: ch.mark }, dryRun: state.settings.dryRun, error: err.message });
+        await audit({ method: "POST", path: `/marks/${ch.lesson.uuid}`, body: { mark: ch.mark }, error: err.message });
         if (err?.name === "AuthError") {
           state.authError = true;
           break;
@@ -2705,12 +2585,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     }
     state.saving = false;
-    if (!state.settings.dryRun) {
-      state.sel.clear();
-      await reloadJournal();
-    } else if (!failed) {
-      state.sel.clear();
-    }
+    state.sel.clear();
+    await reloadJournal();
     renderSidebar();
     renderMain();
     if (failed) {
@@ -2726,12 +2602,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         "err"
       );
     } else {
-      toast(
-        state.settings.dryRun
-          ? `Тестовый режим: ${done} ${plural(done, "изменение", "изменения", "изменений")} не отправлено`
-          : `Сохранено на сервере: ${done}`,
-        state.settings.dryRun ? "" : "ok"
-      );
+      toast(`Сохранено на сервере: ${done}`, "ok");
     }
   }
 
@@ -2749,10 +2620,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const entries = [...state.lessonChanges.entries()];
     if (state.settings.confirmSave) {
       const ok = await confirmDialog({
-        title: state.settings.dryRun ? "Проверить план уроков?" : "Сохранить план на сервере?",
-        sub: `${entries.length} ${plural(entries.length, "урок", "урока", "уроков")} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. ${state.settings.dryRun ? "Тестовый режим: на сервер ничего не уйдёт." : "Боевой режим: темы и домашние задания будут отправлены в журнал."}`,
-        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить на сервер",
-        danger: !state.settings.dryRun,
+        title: "Сохранить план на сервере?",
+        sub: `${entries.length} ${plural(entries.length, "урок", "урока", "уроков")} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. Темы и домашние задания будут отправлены в электронный журнал.`,
+        okLabel: "Сохранить на сервер",
+        danger: true,
       });
       if (!ok) return;
     }
@@ -2764,35 +2635,29 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     for (const [lessonId, fields] of entries) {
       const lesson = state.planLessons.find((l) => l.uuid === lessonId);
       try {
-        if (state.settings.dryRun) {
-          if (lesson) Object.assign(lesson, fields);
-          await audit({ method: "PUT", path: `/lessons/${lessonId}`, body: fields, dryRun: true, status: "test" });
-          await sleep(35);
-        } else {
-          const detail = await loadLessonDetail(lessonId);
-          const body = {
-            uuid: detail.uuid,
-            type: fields.type !== undefined ? fields.type || null : detail.type,
-            topic: fields.topic !== undefined ? fields.topic : detail.topic || "",
-            comment: fields.comment !== undefined ? fields.comment : detail.comment || "",
-            homework: fields.homework !== undefined ? fields.homework : detail.homework || "",
-            message: fields.message !== undefined ? fields.message : detail.message || "",
-            marks: marksPayload(detail),
-            homework_attachments: (detail.homework_attachments || []).map((x) => ({ uuid: x.uuid })),
-            homework_links: (detail.homework_links || []).map((x) => ({ link: x.link })),
-            homework_target_id: fields.homework_target_id !== undefined ? fields.homework_target_id || null : detail.homework_target_id,
-            number: fields.number !== undefined ? Number(fields.number) || detail.number : detail.number,
-          };
-          await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/lessons/${lessonId}/dt_update/${detail.dt_update}`, { method: "PUT", body });
-          await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, body, dryRun: false, ok: true });
-          if (lesson) Object.assign(lesson, fields);
-        }
+        const detail = await loadLessonDetail(lessonId);
+        const body = {
+          uuid: detail.uuid,
+          type: fields.type !== undefined ? fields.type || null : detail.type,
+          topic: fields.topic !== undefined ? fields.topic : detail.topic || "",
+          comment: fields.comment !== undefined ? fields.comment : detail.comment || "",
+          homework: fields.homework !== undefined ? fields.homework : detail.homework || "",
+          message: fields.message !== undefined ? fields.message : detail.message || "",
+          marks: marksPayload(detail),
+          homework_attachments: (detail.homework_attachments || []).map((x) => ({ uuid: x.uuid })),
+          homework_links: (detail.homework_links || []).map((x) => ({ link: x.link })),
+          homework_target_id: fields.homework_target_id !== undefined ? fields.homework_target_id || null : detail.homework_target_id,
+          number: fields.number !== undefined ? Number(fields.number) || detail.number : detail.number,
+        };
+        await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/lessons/${lessonId}/dt_update/${detail.dt_update}`, { method: "PUT", body });
+        await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, body, ok: true });
+        if (lesson) Object.assign(lesson, fields);
         state.lessonChanges.delete(lessonId);
         done++;
       } catch (err) {
         failed++;
         lastErr = err;
-        await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, error: err.message, dryRun: state.settings.dryRun });
+        await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, error: err.message });
         if (err?.name === "AuthError") {
           state.authError = true;
           break;
@@ -2800,7 +2665,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     }
     state.saving = false;
-    if (!state.settings.dryRun) await reloadJournal();
+    await reloadJournal();
     renderMain();
     if (failed) {
       if (state.authError) {
@@ -2815,12 +2680,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         "err"
       );
     } else {
-      toast(
-        state.settings.dryRun
-          ? `Тестовый режим: ${done} ${plural(done, "урок", "урока", "уроков")} не отправлено`
-          : `Сохранено на сервере: ${done} ${plural(done, "урок", "урока", "уроков")}`,
-        state.settings.dryRun ? "" : "ok"
-      );
+      toast(`Сохранено на сервере: ${done} ${plural(done, "урок", "урока", "уроков")}`, "ok");
     }
   }
 
@@ -2942,10 +2802,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const periods = [...new Set([...state.finalChanges.keys()].map((k) => k.split(":")[1]))];
     if (state.settings.confirmSave) {
       const ok = await confirmDialog({
-        title: state.settings.dryRun ? "Проверить итоговые?" : "Сохранить итоговые на сервере?",
-        sub: `Периоды: ${periods.map(periodLabel).join(", ")}. ${state.settings.dryRun ? "Тестовый режим: на сервер ничего не уйдёт." : "Боевой режим: итоговые будут отправлены в журнал."}`,
-        okLabel: state.settings.dryRun ? "Смоделировать" : "Сохранить на сервер",
-        danger: !state.settings.dryRun,
+        title: "Сохранить итоговые на сервере?",
+        sub: `Периоды: ${periods.map(periodLabel).join(", ")}. Итоговые будут отправлены в электронный журнал.`,
+        okLabel: "Сохранить на сервер",
+        danger: true,
       });
       if (!ok) return;
     }
@@ -2963,28 +2823,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           const kind = ch ? (ch.delete ? null : ch.kind) : ex?.kind || null;
           return { uuid: ex?.uuid || "", student: s.id, kind: mark ? kind || kindForMark(mark) : null, mark: mark || null, author: "" };
         });
-        if (state.settings.dryRun) {
-          for (const it of items) {
-            if (!state.finalMarks[it.student]) state.finalMarks[it.student] = [];
-            const arr = state.finalMarks[it.student];
-            const idx = arr.findIndex((m) => m.type === period);
-            if (!it.mark) {
-              if (idx >= 0) arr.splice(idx, 1);
-            } else if (idx >= 0) {
-              arr[idx] = { ...arr[idx], ...it, type: period };
-            } else {
-              arr.push({ ...it, uuid: `dry-${uid()}`, type: period, subject_id: state.active.subjectId });
-            }
-          }
-          await audit({ method: "POST", path: `/final_marks/${period}`, dryRun: true, status: "test" });
-          await sleep(35);
-        } else {
-          await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, {
-            method: "POST",
-            body: { type: period, final_mark_input_without_types: items, group_id: state.active.groupId },
-          });
-          await audit({ method: "POST", path: `/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, body: { type: period }, dryRun: false, ok: true });
-        }
+        await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, {
+          method: "POST",
+          body: { type: period, final_mark_input_without_types: items, group_id: state.active.groupId },
+        });
+        await audit({ method: "POST", path: `/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, body: { type: period }, ok: true });
         for (const key of [...state.finalChanges.keys()]) {
           if (key.endsWith(`:${period}`)) state.finalChanges.delete(key);
         }
@@ -2999,7 +2842,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     }
     state.saving = false;
-    if (!state.settings.dryRun) await reloadJournal();
+    await reloadJournal();
     renderMain();
     if (failed) {
       if (state.authError) {
@@ -3014,12 +2857,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         "err"
       );
     } else {
-      toast(
-        state.settings.dryRun
-          ? `Тестовый режим: ${done} ${plural(done, "период", "периода", "периодов")} не отправлено`
-          : `Итоговые сохранены на сервере: ${done}`,
-        state.settings.dryRun ? "" : "ok"
-      );
+      toast(`Итоговые сохранены на сервере: ${done}`, "ok");
     }
   }
 
