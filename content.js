@@ -1620,6 +1620,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       return fullName(s).toLowerCase().includes(q);
     });
     const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
+    const barCount = (state.changes.size ? 1 : 0) + (state.sel.size ? 1 : 0);
+    const gridStyle = barCount ? `max-height:calc(100vh - ${300 + barCount * 80}px)` : "";
 
     return `
       <div class="page-head">
@@ -1648,7 +1650,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </div>
 
       ${lessons.length ? `
-      <div class="grid-wrap" id="grid-wrap">
+      <div class="grid-wrap" id="grid-wrap" style="${gridStyle}">
         <table class="jgrid">
           <thead>
             <tr>
@@ -1895,7 +1897,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
         </div>
       </div>
-      <div class="tbl-wrap">
+      <div class="tbl-wrap" ${state.lessonChanges.size ? 'style="max-height:calc(100vh - 380px)"' : ""}>
         <table class="tbl">
           <thead><tr><th style="width:34px">№</th><th style="width:76px">Дата</th><th style="width:96px">Урок</th><th>Тема урока</th><th style="width:32%">Домашнее задание</th><th style="width:34px"></th></tr></thead>
           <tbody>${rows}</tbody>
@@ -1988,7 +1990,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
         </div>
       </div>
-      <div class="tbl-wrap">
+      <div class="tbl-wrap" ${state.finalChanges.size ? 'style="max-height:calc(100vh - 380px)"' : ""}>
         <table class="tbl">
           <thead><tr><th>Ученик</th>${cols.map((p) => `<th style="text-align:center">${esc(p.label)}</th>`).join("")}</tr></thead>
           <tbody>
@@ -2490,6 +2492,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const type = shadow.getElementById("pop-type")?.value || null;
     const comment = shadow.getElementById("pop-comment")?.value || "";
     stageMark(lesson, student, mark, { type, comment });
+    state.sel.clear();
     closePopover();
     renderMain();
   }
@@ -2504,6 +2507,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const type = shadow.getElementById("pop-type")?.value || null;
     const comment = shadow.getElementById("pop-comment")?.value || "";
     stageMark(lesson, student, cur?.mark || "", { type, comment });
+    state.sel.clear();
     closePopover();
     renderMain();
   }
@@ -2515,6 +2519,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const student = state.students.find((s) => s.id === p.studentId);
     if (!lesson || !student) return;
     stageMark(lesson, student, "", { type: null, comment: "" });
+    state.sel.clear();
     closePopover();
     renderMain();
   }
