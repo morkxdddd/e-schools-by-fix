@@ -353,7 +353,6 @@
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
     moon: '<path d="M21 12.8A8.5 8.5 0 1111.2 3a6.8 6.8 0 009.8 9.8z"/>',
     chevron: '<path d="M6 9l6 6 6-6"/>',
-    menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
     refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/>',
     save: '<path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
@@ -502,7 +501,14 @@ button { cursor: pointer; }
 .brand b { font-size: 14px; letter-spacing: -.2px; }
 .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: -1px; }
 .topbar .spacer { flex: 1; }
-.nav-trigger { flex: none; }
+.brand-btn {
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left;
+  padding: 5px 8px; margin-left: -8px; border-radius: 12px; cursor: pointer;
+  transition: background .15s ease;
+}
+.brand-btn:hover { background: var(--hover); }
+.app.nav-open .brand-btn { background: var(--primary-soft); }
+.brand-text { display: block; min-width: 0; }
 .icon-btn {
   width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px;
   border: 1px solid transparent; background: transparent; color: var(--muted);
@@ -1009,6 +1015,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function setNav(open) {
     state.navOpen = !!open;
     shadow.querySelector(".app")?.classList.toggle("nav-open", state.navOpen);
+    shadow.querySelector(".brand-btn")?.setAttribute("aria-expanded", String(state.navOpen));
   }
 
   function setHotColumn(ci) {
@@ -1028,14 +1035,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       : "?";
     const auth = !!token();
     shadow.getElementById("topbar").innerHTML = `
-      <div class="brand">
-        <div class="logo">${capSvg(34)}</div>
-        <div>
-          <b>Электронная школа+</b>
-          <small>${esc(state.school?.label || "быстрый журнал учителя")}</small>
-        </div>
-      </div>
-      ${state.fullscreen ? `<button class="btn nav-trigger" data-act="nav" title="Разделы журнала">${ic("menu", 15)} Разделы</button>` : ""}
+      ${state.fullscreen
+        ? `<button type="button" class="brand brand-btn" data-act="nav" title="Разделы журнала" aria-expanded="${state.navOpen}"><span class="logo">${capSvg(34)}</span><span class="brand-text"><b>Электронная школа+</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></span></button>`
+        : `<div class="brand"><div class="logo">${capSvg(34)}</div><div><b>Электронная школа+</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></div></div>`}
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
