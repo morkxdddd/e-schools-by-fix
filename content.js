@@ -1,7 +1,8 @@
 /* ============================================================================
    Электронная школа+ — быстрый журнал для учителя
    Расширение Chrome (MV3). Работает поверх staff.e-schools.by в Shadow DOM.
-   Ничего не отправляет на сторонние серверы. Пароль не хранит.
+   Данные школы не отправляет на сторонние серверы. Пароль от сайта не хранит;
+   локальный пароль для управления ролями хранится только как PBKDF2-хэш.
    ========================================================================== */
 (() => {
   "use strict";
@@ -17,6 +18,14 @@
   const STORE = "es-plus.v1";
   const SETTINGS_KEY = "esplus.settings";
   const AUDIT_KEY = "esplus.audit";
+  const ROLES_KEY = "esplus.localRoles.v1";
+  const ROLE_HASH_ITERATIONS = 600000;
+  const LEGACY_ROLE_HASH_ITERATIONS = 120000;
+  const DEFAULT_ROLE_PASSWORD = {
+    salt: "ad07be619d0d17fb0216b2f515f437c5",
+    hash: "cd9f1637835ca3658cd233acda99a7173041741607554a2ff21abed8edd26a58",
+    iterations: ROLE_HASH_ITERATIONS,
+  };
 
   const QUARTERS = [
     { id: "FIRST_QUARTER", label: "1 четверть" },
@@ -284,6 +293,142 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Локальные роли                                                     */
+  /* ------------------------------------------------------------------ */
+
+  const emptyRoleStore = () => ({ password: null, grants: {} });
+
+  async function loadRoleStore() {
+    if (state.roleStore) return state.roleStore;
+    let data = emptyRoleStore();
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        const r = await chrome.storage.local.get(ROLES_KEY);
+        if (r?.[ROLES_KEY] && typeof r[ROLES_KEY] === "object") data = { ...data, ...r[ROLES_KEY] };
+      }
+    } catch {}
+    state.roleStore = data;
+    return data;
+  }
+
+  async function saveRoleStore(data) {
+    state.roleStore = data;
+    if (typeof chrome === "undefined" || !chrome.storage?.local) throw new Error("Хранилище расширения недоступно");
+    await chrome.storage.local.set({ [ROLES_KEY]: data });
+  }
+
+  function bytesToHex(bytes) {
+    return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function hashRolePassword(password, saltHex, iterations = ROLE_HASH_ITERATIONS) {
+    const enc = new TextEncoder();
+    const salt = Uint8Array.from((saltHex.match(/../g) || []).map((h) => parseInt(h, 16)));
+    const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: Number(iterations) || ROLE_HASH_ITERATIONS, hash: "SHA-256" }, key, 256);
+    return bytesToHex(new Uint8Array(bits));
+  }
+
+  function serverRoleDefaults() {
+    const roles = new Set(Array.isArray(state.serverRoles) ? state.serverRoles : []);
+    return {
+      teacher: roles.has("TEACHER"),
+      classTeacher: false,
+      classId: null,
+      headTeacher: roles.has("HEAD_TEACHERS"),
+    };
+  }
+
+  function effectiveLocalRoles() {
+    const saved = state.roleStore?.grants?.[state.me?.profile_id];
+    if (!saved || typeof saved !== "object") return serverRoleDefaults();
+    return {
+      teacher: !!saved.teacher,
+      classTeacher: !!saved.classTeacher,
+      classId: saved.classId || null,
+      headTeacher: !!saved.headTeacher,
+    };
+  }
+
+  function defaultClassTeacherClassId() {
+    const own = state.allClasses.find((c) => c.teacherId === state.me?.profile_id);
+    return own?.id || state.allClasses[0]?.id || null;
+  }
+
+  async function saveLocalRoles(patch) {
+    if (!state.rolesUnlocked) throw new Error("Сначала введите пароль");
+    const me = state.me;
+    if (!me?.profile_id) return;
+    const store = await loadRoleStore();
+    const next = { ...effectiveLocalRoles(), ...patch };
+    if (next.classTeacher && !next.classId) next.classId = defaultClassTeacherClassId();
+    store.grants = { ...(store.grants || {}), [me.profile_id]: next };
+    await saveRoleStore(store);
+    state.roles = next;
+    state.rolesError = null;
+    await loadMeta(true);
+  }
+
+  async function resetLocalRoles() {
+    if (!state.rolesUnlocked) throw new Error("Сначала введите пароль");
+    const me = state.me;
+    if (!me?.profile_id) return;
+    const store = await loadRoleStore();
+    const grants = { ...(store.grants || {}) };
+    delete grants[me.profile_id];
+    store.grants = grants;
+    await saveRoleStore(store);
+    state.rolesError = null;
+    await loadMeta(true);
+  }
+
+  async function setRolePassword(password, repeat) {
+    if (!state.rolesUnlocked) throw new Error("Сначала введите пароль");
+    if (String(password || "").length < 4) throw new Error("Пароль должен быть не короче 4 символов");
+    if (password !== repeat) throw new Error("Пароли не совпадают");
+    const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await hashRolePassword(password, salt);
+    const store = await loadRoleStore();
+    store.password = { salt, hash, iterations: ROLE_HASH_ITERATIONS };
+    await saveRoleStore(store);
+    state.rolesUnlocked = true;
+  }
+
+  async function unlockRoles(password) {
+    const store = await loadRoleStore();
+    const local = store.password?.salt && store.password?.hash;
+    const verifier = local ? store.password : DEFAULT_ROLE_PASSWORD;
+    const iterations = verifier.iterations || (local ? LEGACY_ROLE_HASH_ITERATIONS : ROLE_HASH_ITERATIONS);
+    const hash = await hashRolePassword(String(password || ""), verifier.salt, iterations);
+    if (hash !== verifier.hash) throw new Error(local ? "Неверный пароль" : "Неверный общий пароль");
+    state.rolesUnlocked = true;
+  }
+
+  async function resetRolePassword() {
+    const store = await loadRoleStore();
+    store.password = null;
+    store.grants = {};
+    await saveRoleStore(store);
+    state.rolesUnlocked = false;
+    state.rolesError = null;
+    await loadMeta(true);
+  }
+
+  function runRoleTask(task) {
+    state.rolesError = null;
+    Promise.resolve()
+      .then(task)
+      .then(() => {
+        state.rolesError = null;
+        renderMain();
+      })
+      .catch((e) => {
+        state.rolesError = e?.message || "Не удалось изменить роли";
+        renderMain();
+      });
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Состояние                                                          */
   /* ------------------------------------------------------------------ */
 
@@ -305,7 +450,14 @@
     assignments: [],
     allAssignments: [],
     allClasses: [],
+    serverRoles: [],
+    roleStore: null,
+    roles: { teacher: false, classTeacher: false, classId: null, headTeacher: false },
+    rolesUnlocked: false,
+    rolesError: null,
     headTeacher: false,
+    classTeacher: false,
+    classTeacherClassId: null,
     subjectClassId: null,
     studentsPage: 0,
     studentsSize: 10,
@@ -1090,6 +1242,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
       <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
+      ${state.classTeacher && state.classTeacherClassId ? `<button class="nav-item ${state.view === "my-class" ? "active" : ""}" data-act="my-class">${ic("book", 16)} Мой класс</button>` : ""}
       ${state.headTeacher ? `<button class="nav-item ${state.view === "students" || state.view === "student-perf" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
       <div class="nav-label">Мои классы</div>
       <div id="class-list">
@@ -1147,6 +1300,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "subjects":
         content = renderSubjectsView();
+        break;
+      case "my-class":
+        content = renderSubjectsView("my-class");
         break;
       case "students":
         content = renderStudentsView();
@@ -1250,7 +1406,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         api("/education/planning/time_activities"),
       ]);
       state.me = me;
-      state.headTeacher = (Array.isArray(me.roles) ? me.roles : []).includes("HEAD_TEACHERS");
+      state.serverRoles = Array.isArray(me.roles) ? me.roles : [];
+      await loadRoleStore();
+      state.roles = effectiveLocalRoles();
+      state.headTeacher = !!state.roles.headTeacher;
+      state.classTeacher = !!state.roles.classTeacher;
+      state.classTeacherClassId = state.classTeacher ? state.roles.classId : null;
       state.year = year;
       state.school = {
         id: me.school_id,
@@ -1317,11 +1478,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               hours: t?.study_hours || null,
               teacherName: t?.teacher ? fullName(t.teacher) : "",
             };
-            if (state.headTeacher) {
+            const classTeacherClass = state.classTeacherClassId && c.uuid === state.classTeacherClassId;
+            if (state.headTeacher || classTeacherClass) {
               all.push(item);
               cls.subjects.push(item);
             }
-            if (t && t.teacher?.id === me.profile_id) list.push(item);
+            if (state.roles.teacher && t && t.teacher?.id === me.profile_id) list.push(item);
           }
         }
       });
@@ -1333,9 +1495,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       for (const cls of state.allClasses) {
         cls.subjects.sort((a, b) => a.subjectName.localeCompare(b.subjectName, "ru") || (a.groupName || "").localeCompare(b.groupName || "", "ru"));
       }
+      if (state.classTeacherClassId && !state.allClasses.some((c) => c.id === state.classTeacherClassId)) {
+        state.classTeacherClassId = null;
+      }
       state.loading = false;
       state.booted = true;
       state.authError = false;
+      const available = [...state.assignments, ...state.allAssignments];
+      if (state.active && !available.some((x) => x.key === state.active.key)) state.active = null;
       const remembered = list.find((x) => x.key === state.settings.lastAssignment) || state.allAssignments.find((x) => x.key === state.settings.lastAssignment);
       state.active = state.active || remembered || list[0] || null;
       if (state.active && state.view === "dashboard") {
@@ -1547,6 +1714,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>Выберите класс и предмет, чтобы открыть журнал</p>
         </div>
         <div class="head-actions">
+          ${state.classTeacher && state.classTeacherClassId ? `<button class="btn" data-act="my-class">${ic("book", 15)} Мой класс</button>` : ""}
           ${state.headTeacher ? `<button class="btn" data-act="view" data-view="classes">${ic("users", 15)} Все классы (${state.allClasses.length})</button>` : ""}
           <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
         </div>
@@ -1597,7 +1765,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function renderNoAssignments() {
-    return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p>${state.headTeacher ? `<div style="margin-top:12px"><button class="btn primary" data-act="view" data-view="students">${ic("users", 15)} Открыть учеников</button></div>` : ""}</div>`;
+    const actions = [
+      state.classTeacher && state.classTeacherClassId ? `<button class="btn primary" data-act="my-class">${ic("book", 15)} Открыть мой класс</button>` : "",
+      state.headTeacher ? `<button class="btn primary" data-act="view" data-view="students">${ic("users", 15)} Открыть учеников</button>` : "",
+    ].filter(Boolean).join("");
+    return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p>${actions ? `<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${actions}</div>` : ""}</div>`;
   }
 
   function renderClassesView() {
@@ -1637,18 +1809,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </button>`;
   }
 
-  function renderSubjectsView() {
-    const cls = state.allClasses.find((x) => x.id === state.subjectClassId);
+  function renderSubjectsView(mode = "classes") {
+    const mine = mode === "my-class";
+    const cls = state.allClasses.find((x) => x.id === (mine ? state.classTeacherClassId : state.subjectClassId));
     if (!cls) {
-      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Класс не выбран</h3><p class="muted" style="margin:0">Вернитесь к списку классов.</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="classes">Все классы</button></div></div>`;
+      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Класс не выбран</h3><p class="muted" style="margin:0">${mine ? "Выберите класс в настройках роли." : "Вернитесь к списку классов."}</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="${mine ? "dashboard" : "classes"}">${mine ? "Обзор" : "Все классы"}</button></div></div>`;
     }
     const subjects = cls.subjects || [];
     return `
       <div class="page-head">
         <div class="grow">
-          <button class="btn sm" data-act="view" data-view="classes" style="margin-bottom:8px">${ic("chevron", 14)} Все классы</button>
-          <h2>${esc(cls.label)}</h2>
-          <p>${subjects.length} ${plural(subjects.length, "журнал", "журнала", "журналов")} · ${cls.amount || 0} ${plural(cls.amount || 0, "ученик", "ученика", "учеников")}. Режим завуча: проверяйте предмет и группу перед сохранением.</p>
+          <button class="btn sm" data-act="view" data-view="${mine ? "dashboard" : "classes"}" style="margin-bottom:8px">← ${mine ? "Обзор" : "Все классы"}</button>
+          <h2>${mine ? "Мой класс" : esc(cls.label)}</h2>
+          <p>${mine ? `${esc(cls.label)} · ` : ""}${subjects.length} ${plural(subjects.length, "журнал", "журнала", "журналов")} · ${cls.amount || 0} ${plural(cls.amount || 0, "ученик", "ученика", "учеников")}. ${mine ? "Доступ классного руководителя ко всем предметам класса." : "Режим завуча: проверяйте предмет и группу перед сохранением."}</p>
         </div>
       </div>
       ${subjects.length
@@ -2682,6 +2855,69 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Настройки                                                          */
   /* ------------------------------------------------------------------ */
 
+  function renderRoleSettingsPanel() {
+    const hasLocalPassword = !!state.roleStore?.password?.hash;
+    const roles = state.roles || serverRoleDefaults();
+    const unlocked = state.rolesUnlocked;
+    const error = state.rolesError ? `<div class="pill warn" style="margin-top:8px">${esc(state.rolesError)}</div>` : "";
+    const passwordSetup = `
+      <details style="margin-top:12px">
+        <summary class="muted" style="cursor:pointer;font-size:12px">${hasLocalPassword ? "Сменить локальный пароль" : "Задать свой пароль"}</summary>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+          <input class="inp" id="role-pass-new" type="password" autocomplete="new-password" placeholder="Новый пароль" style="width:190px">
+          <input class="inp" id="role-pass-repeat" type="password" autocomplete="new-password" placeholder="Повторите пароль" style="width:190px">
+          <button class="btn" data-act="role-password-set">${hasLocalPassword ? "Сменить пароль" : "Сохранить пароль"}</button>
+        </div>
+      </details>`;
+    let body;
+    if (!unlocked) {
+      body = `
+        <p class="sub" style="margin-top:4px">${hasLocalPassword
+          ? "Введите локальный пароль, чтобы добавить или убрать роли."
+          : "Введите общий пароль расширения, чтобы добавить или убрать роли."}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input class="inp" id="role-pass-unlock" type="password" autocomplete="current-password" placeholder="Пароль" style="width:220px">
+          <button class="btn primary" data-act="role-unlock">Разблокировать</button>
+        </div>
+        ${hasLocalPassword ? `<div style="margin-top:10px"><button class="btn danger" data-act="role-password-reset">Забыли пароль? Сбросить локальные роли</button></div>` : ""}`;
+    } else {
+      const selectedClass = state.allClasses.find((c) => c.id === roles.classId);
+      body = `
+        <p class="sub" style="margin-top:4px">Роли действуют только в расширении и не меняют права на сайте. Сервер по-прежнему проверяет доступ к каждому действию.</p>
+        <div class="switch">
+          <div class="txt"><b>Учитель-предметник</b><span>Свои предметы и классы из журнала</span></div>
+          <button class="toggle ${roles.teacher ? "on" : ""}" data-act="role-toggle" data-role="teacher" aria-label="Учитель-предметник"></button>
+        </div>
+        <div class="switch">
+          <div class="txt"><b>Классный руководитель</b><span>Все предметы выбранного класса в пункте «Мой класс»</span></div>
+          <button class="toggle ${roles.classTeacher ? "on" : ""}" data-act="role-toggle" data-role="classTeacher" aria-label="Классный руководитель"></button>
+        </div>
+        ${roles.classTeacher ? `<div class="switch">
+          <div class="txt"><b>Класс</b><span>${selectedClass ? esc(selectedClass.label) : "Класс не выбран"}</span></div>
+          <select class="select" data-act="role-class" style="width:160px">
+            ${state.allClasses.map((c) => `<option value="${esc(c.id)}" ${c.id === roles.classId ? "selected" : ""}>${esc(c.label)}</option>`).join("") || `<option value="">Нет классов</option>`}
+          </select>
+        </div>` : ""}
+        <div class="switch">
+          <div class="txt"><b>Завуч</b><span>Все классы школы и раздел «Ученики»</span></div>
+          <button class="toggle ${roles.headTeacher ? "on" : ""}" data-act="role-toggle" data-role="headTeacher" aria-label="Завуч"></button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn" data-act="role-lock">${ic("logout", 14)} Заблокировать</button>
+          <button class="btn" data-act="role-reset">${ic("refresh", 14)} Сбросить к ролям сайта</button>
+        </div>
+        <div class="muted" style="margin-top:10px;font-size:11.5px">${hasLocalPassword ? "Сейчас используется локальный пароль этого браузера." : "Сейчас используется общий пароль расширения. Можно задать локальный."}</div>
+        ${passwordSetup}`;
+    }
+    return `
+      <div class="panel" style="grid-column:1/-1">
+        <h3>Роли и доступ</h3>
+        <p class="sub">Локальное управление ролями текущего аккаунта</p>
+        ${body}
+        ${error}
+      </div>`;
+  }
+
   function renderSettingsView() {
     const me = state.me;
     const exp = tokenExpiry();
@@ -2700,6 +2936,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <button class="btn" data-act="refresh">${ic("refresh", 14)} Обновить данные</button>
           </div>
         </div>
+
+        ${renderRoleSettingsPanel()}
 
         <div class="panel">
           <h3>Сохранение</h3>
@@ -2846,6 +3084,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("click", onShellClick);
     shadow.addEventListener("change", onShellChange);
     shadow.addEventListener("input", onShellInput);
+    shadow.addEventListener("keydown", onRolePasswordKey);
     shadow.addEventListener("scroll", () => {
       state.hover = null;
       state.hoverKey = null;
@@ -2867,6 +3106,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       setHotColumn(null);
     });
     document.addEventListener("keydown", onGridKey, true);
+  }
+
+  function onRolePasswordKey(e) {
+    if (e.key !== "Enter") return;
+    const input = e.target.closest?.("#role-pass-new, #role-pass-repeat, #role-pass-unlock");
+    if (!input) return;
+    e.preventDefault();
+    if (input.id === "role-pass-unlock") {
+      runRoleTask(() => unlockRoles(shadow.getElementById("role-pass-unlock")?.value || ""));
+    } else {
+      runRoleTask(() => setRolePassword(shadow.getElementById("role-pass-new")?.value || "", shadow.getElementById("role-pass-repeat")?.value || ""));
+    }
   }
 
   function onShellClick(e) {
@@ -2926,6 +3177,53 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "open-class":
         state.subjectClassId = el.dataset.class;
         setView("subjects");
+        break;
+      case "my-class":
+        if (!state.classTeacherClassId) {
+          toast("Сначала выберите класс в настройках роли", "err");
+          break;
+        }
+        state.subjectClassId = state.classTeacherClassId;
+        setView("my-class");
+        break;
+      case "role-password-set":
+        runRoleTask(() => setRolePassword(shadow.getElementById("role-pass-new")?.value || "", shadow.getElementById("role-pass-repeat")?.value || ""));
+        break;
+      case "role-password-reset":
+        confirmDialog({
+          title: "Сбросить локальный пароль?",
+          sub: "Будут удалены локальный пароль и все локальные роли этого браузера. Роли снова будут браться с сайта.",
+          okLabel: "Сбросить",
+          danger: true,
+        }).then((ok) => {
+          if (ok) runRoleTask(resetRolePassword);
+        });
+        break;
+      case "role-unlock":
+        runRoleTask(() => unlockRoles(shadow.getElementById("role-pass-unlock")?.value || ""));
+        break;
+      case "role-toggle": {
+        const role = el.dataset.role;
+        if (!state.rolesUnlocked || !["teacher", "classTeacher", "headTeacher"].includes(role)) break;
+        const next = { ...effectiveLocalRoles(), [role]: !effectiveLocalRoles()[role] };
+        if (role === "classTeacher" && next.classTeacher && !next.classId) next.classId = defaultClassTeacherClassId();
+        runRoleTask(() => saveLocalRoles(next));
+        break;
+      }
+      case "role-lock":
+        state.rolesUnlocked = false;
+        state.rolesError = null;
+        renderMain();
+        break;
+      case "role-reset":
+        confirmDialog({
+          title: "Сбросить локальные роли?",
+          sub: "Расширение снова будет использовать роли, которые выданы на сайте.",
+          okLabel: "Сбросить",
+          danger: true,
+        }).then((ok) => {
+          if (ok) runRoleTask(resetLocalRoles);
+        });
         break;
       case "students-page":
         loadStudentsPage(Number(el.dataset.page));
@@ -3109,6 +3407,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
       const m = state.modal;
       if (m?.kind === "student" && m.tab === "perf") loadStudentPerformance(m, el.value);
+    }
+    if (el.dataset.act === "role-class" && state.rolesUnlocked) {
+      runRoleTask(() => saveLocalRoles({ classId: el.value, classTeacher: true }));
     }
     if (el.dataset.act === "students-size") {
       state.studentsSize = Number(el.value) || 10;
