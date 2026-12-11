@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Электронная школа+",
   "short_name": "ЭШ+",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Удобный журнал для учителя: отметки, темы уроков и домашние задания без боли.",
   "icons": {
     "16": "icons/icon16.png",
@@ -11,7 +11,10 @@
     "128": "icons/icon128.png"
   },
   "permissions": ["storage"],
-  "host_permissions": ["https://staff.e-schools.by/*"],
+  "host_permissions": [
+    "https://staff.e-schools.by/*",
+    "https://api.github.com/*"
+  ],
   "content_scripts": [
     {
       "matches": ["https://staff.e-schools.by/*"],
