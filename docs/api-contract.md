@@ -29,7 +29,10 @@
 | Периоды | `GET /education/planning/time_activities` |
 | Классы | `GET /education/planning/schools/{school}/classes?q={filter}` |
 | Предметы класса | `GET /education/planning/classes/{class}/educational_subjects` |
-| Ученики | `GET /education/planning/schools/{school}/classes/{class}/students` |
+| Ученики класса | `GET /education/planning/schools/{school}/classes/{class}/students` |
+| Ученики школы (страница) | `GET /institution/schools/{school}/students/page?q={filter}&page={page}&size={size}` |
+| Карточка ученика | `GET /institution/schools/{school}/students/{student}` |
+| Классы учеников | `POST /education/planning/schools/{school}/classes/by_students` |
 | Уроки и отметки | `GET /education/journal/schools/{school}/classes/{class}/subjects/{subject}/lessons/whole?quarter={q}&group_id={group}` |
 | План уроков | `GET /education/journal/schools/{school}/classes/{class}/subjects/{subject}/lessons?quarter={q}&group_id={group}` |
 | Детали урока | `GET /education/journal/schools/{school}/classes/{class}/subjects/{subject}/lessons/{lesson}` |
@@ -37,6 +40,111 @@
 
 `quarter` — идентификатор периода (`FIRST_QUARTER`…`FOURTH_QUARTER`, `YEAR`).
 `group_id` для негруппового предмета совпадает с `class`.
+
+## Ученики школы
+
+Страница учеников (подтверждено на реальном запросе):
+
+```
+GET /institution/schools/{school}/students/page?q=%7B%7D&page=0&size=10
+```
+
+Ответ:
+
+```json
+{
+  "number": 0,
+  "size": 10,
+  "total_pages": 162,
+  "total_elements": 1618,
+  "number_of_elements": 10,
+  "first": true,
+  "last": false,
+  "content": [
+    {
+      "profile_id": "...",
+      "last_name": "...",
+      "first_name": "...",
+      "middle_name": "...",
+      "gender": "мужской",
+      "birthdate": 1245369600000,
+      "age": 17,
+      "parallel": 11,
+      "status": "ACTIVE",
+      "dt_admission": "25.08.2025",
+      "dt_exclusion": null,
+      "accounting_in_rios": "подлежит учету"
+    }
+  ]
+}
+```
+
+`birthdate` — Unix ms. В ответе страницы нет класса; классы подтягиваются
+отдельным запросом:
+
+```
+POST /education/planning/schools/{school}/classes/by_students
+{
+  "school_period": "00000000-0000-2026-2027-000000000000",
+  "students": ["<profile_id>", "..."]
+}
+```
+
+`school_period` — `uuid` учебного года из `GET /education/planning/school_year`.
+Ответ — объект, ключ которого `profile_id`, значение — массив классов:
+
+```json
+{
+  "<profile_id>": [
+    {
+      "uuid": "...",
+      "class_number": "11А",
+      "label": "А",
+      "level": 11,
+      "amount_of_students": 30,
+      "teacher_id": "...",
+      "dt_disbanded": null,
+      "dates_change_log": []
+    }
+  ]
+}
+```
+
+Карточка ученика:
+
+```
+GET /institution/schools/{school}/students/{profile_id}
+```
+
+Содержит `profile_id`, `status`, `dt_admission`, `dt_exclusion`,
+`last_name`, `first_name`, `middle_name`, `gender`, `birthdate` (Unix ms),
+`age`, `parallel`, адрес (`address_post_index`, `address_region`,
+`address_district`, `address_settlement_type`, `address_settlement`,
+`address_street_type_name`, `address_street`, `address_house`,
+`address_housing`, `address_building_number`), `phone_number`,
+`personal_number`, `citizenship`, `status_in_rb`, `health_group`,
+`is_on_military_record`, `relating_with_army`, `form_education`,
+`general_education_level`, `language`, `foreign_languages`,
+`is_getting_special_education`, `is_individual_program`,
+`is_home_education`, `is_extended_day_group` и другие поля.
+
+Список учеников класса (`.../classes/{class}/students`) использует другую
+форму: `id`, `surname`, `name`, `patronymic`, `dt_birthday` (строка
+`14.06.2009`), `gender`, `health_group`, `dt_from`, `dt_to`,
+`dates_change_log`.
+
+## Успеваемость ученика
+
+Готового endpoint успеваемости нет. Вкладка «Успеваемость» собирает данные
+на клиенте:
+
+1. `POST /education/planning/schools/{school}/classes/by_students` — классы ученика;
+2. `GET /education/planning/classes/{class}/educational_subjects` — предметы и группы;
+3. `GET /education/journal/schools/{school}/classes/{class}/subjects/{subject}/lessons/whole?quarter={q}&group_id={group}`
+   — уроки; отметка ученика берётся из `lessons[].student_marks[studentId]`.
+
+Для предмета с несколькими группами запросы выполняются по каждой группе,
+результаты объединяются по `lesson.uuid` и сортируются по `start_ts`.
 
 ## Отметки
 
