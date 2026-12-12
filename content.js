@@ -215,9 +215,6 @@
   function setUiScaleVars(app, z = uiScale()) {
     if (!app) return;
     app.style.setProperty("--ui-scale", String(z));
-    app.style.setProperty("--ui-w", `${100 / z}%`);
-    app.style.setProperty("--ui-h", `${100 / z}%`);
-    app.style.setProperty("--ui-vh", `${100 / z}vh`);
   }
 
   function applyUiScale(value, persist = true) {
@@ -225,7 +222,7 @@
     state.settings.uiScale = z;
     setUiScaleVars(shadow?.querySelector(".app"), z);
     const label = shadow?.getElementById("zoom-label");
-    if (label) label.textContent = `${Math.round(z * 100)}% · пинч двумя пальцами`;
+    if (label) label.textContent = `${Math.round(z * 100)}% · пинч в журнале`;
     if (persist) writeSettings({ uiScale: z });
   }
 
@@ -927,7 +924,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
 /* Popover */
 .pop {
-  position: fixed; z-index: 40; width: 318px; background: var(--surface); color: var(--text);
+  position: fixed; z-index: 40; width: 318px; max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px); overflow: auto;
+  background: var(--surface); color: var(--text);
   border: 1px solid var(--line); border-radius: 15px; box-shadow: var(--shadow-lg); padding: 13px;
   animation: slideUp .12s ease; pointer-events: auto;
 }
@@ -1091,14 +1090,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile {
   --top-h: 56px;
   --ui-scale: 1;
-  width: var(--ui-w, 100%);
-  height: var(--ui-h, 100%);
-  max-height: none; margin: 0;
-  flex: none; align-self: flex-start;
+  width: 100%; height: 100%; max-height: none; margin: 0;
   border: 0; border-radius: 0;
-  transform: scale(var(--ui-scale));
-  transform-origin: top left;
-  will-change: transform;
   animation: none;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--top-h) minmax(0, 1fr);
@@ -1154,14 +1147,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .grid-toolbar { gap: 6px; margin-bottom: 8px; }
 .app.mobile .grid-toolbar .inp { width: 100% !important; }
 .app.mobile .legend { display: none; }
-.app.mobile .grid-wrap { max-height: calc(var(--ui-vh, 100vh) - 250px); border-radius: 12px; }
+.app.mobile .grid-wrap { max-height: calc(100vh - 250px); border-radius: 12px; }
 .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
-  min-width: 150px; max-width: 150px; padding: 0 8px;
+  min-width: calc(150px * var(--ui-scale, 1));
+  max-width: calc(150px * var(--ui-scale, 1));
+  padding: 0 8px;
 }
-.app.mobile .jgrid thead th.lesson { min-width: 44px; }
-.app.mobile .jgrid td, .app.mobile .cell { height: 40px; }
+.app.mobile .jgrid thead th { height: calc(44px * var(--ui-scale, 1)); }
+.app.mobile .jgrid thead th.lesson { min-width: calc(44px * var(--ui-scale, 1)); }
+.app.mobile .jgrid td, .app.mobile .cell { height: calc(40px * var(--ui-scale, 1)); }
 .app.mobile .cell .plus { display: none; }
-.app.mobile .chip { min-width: 26px; height: 26px; font-size: 11.5px; }
+.app.mobile .chip {
+  min-width: calc(26px * var(--ui-scale, 1));
+  height: calc(26px * var(--ui-scale, 1));
+  font-size: calc(11.5px * var(--ui-scale, 1));
+}
+.app.mobile .jgrid thead th .d { font-size: calc(13px * var(--ui-scale, 1)); }
+.app.mobile .jgrid thead th .w { font-size: calc(10.5px * var(--ui-scale, 1)); }
+.app.mobile .stud-cell .nm { font-size: calc(13px * var(--ui-scale, 1)); }
+.app.mobile .jgrid .stat-cell { font-size: calc(12px * var(--ui-scale, 1)); }
 .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
 .app.mobile .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app.mobile .settings-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1193,12 +1197,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app.mobile .stat-row { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
   .app.mobile .settings-grid { grid-template-columns: 1fr 1fr; }
   .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
-    min-width: 190px; max-width: 190px;
+    min-width: calc(190px * var(--ui-scale, 1));
+    max-width: calc(190px * var(--ui-scale, 1));
   }
-  .app.mobile .jgrid thead th.lesson { min-width: 50px; }
-  .app.mobile .jgrid td, .app.mobile .cell { height: 44px; }
-  .app.mobile .chip { min-width: 28px; height: 28px; font-size: 12.5px; }
-  .app.mobile .grid-wrap { max-height: calc(var(--ui-vh, 100vh) - 230px); }
+  .app.mobile .jgrid thead th.lesson { min-width: calc(50px * var(--ui-scale, 1)); }
+  .app.mobile .jgrid td, .app.mobile .cell { height: calc(44px * var(--ui-scale, 1)); }
+  .app.mobile .chip {
+    min-width: calc(28px * var(--ui-scale, 1));
+    height: calc(28px * var(--ui-scale, 1));
+    font-size: calc(12.5px * var(--ui-scale, 1));
+  }
+  .app.mobile .grid-wrap { max-height: calc(100vh - 230px); }
 }
 
 /* Journal-only: hide the app chrome and leave the mark grid on screen. */
@@ -1206,10 +1215,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
   grid-template-rows: minmax(0, 1fr);
 }
-.app.mobile.journal-only {
-  width: var(--ui-w, 100%);
-  height: var(--ui-h, 100%);
-}
+
 .overlay.journal-only { padding: 0; }
 .app.journal-only .topbar,
 .app.journal-only .sidebar,
@@ -1220,9 +1226,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.journal-only .grid-wrap {
   max-height: 100vh !important; height: 100%; border: 0; border-radius: 0;
 }
-.app.mobile.journal-only .grid-wrap {
-  max-height: var(--ui-vh, 100vh) !important;
-}
+
 .app.journal-only .main:has(.savebar) .grid-wrap { padding-bottom: 120px; }
 .app.journal-only .savebar {
   position: fixed !important; left: 8px; right: 8px; margin: 0; z-index: 55;
@@ -1243,7 +1247,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app.mobile .page-head { margin-bottom: 8px; }
   .app.mobile .page-head h2 { font-size: 17px; }
   .app.mobile .grid-toolbar { margin-bottom: 6px; }
-  .app.mobile .grid-wrap { max-height: calc(var(--ui-vh, 100vh) - 170px); }
+  .app.mobile .grid-wrap { max-height: calc(100vh - 170px); }
   .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
 `;
@@ -1476,7 +1480,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function onPinchStart(e) {
-    if (!state.mobile || !state.open || e.touches.length !== 2) return;
+    if (!state.mobile || !state.open || state.view !== "journal" || e.touches.length !== 2) return;
     const distance = touchDistance(e.touches);
     if (distance < 20) return;
     if (e.cancelable) e.preventDefault();
@@ -2857,9 +2861,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     });
     const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
     const barCount = (state.changes.size ? 1 : 0) + (state.sel.size ? 1 : 0);
-    const gridBase = state.mobile ? 230 : 300;
-    const gridStep = state.mobile ? 70 : 80;
-    const gridStyle = barCount ? `max-height:calc(var(--ui-vh, 100vh) - ${gridBase + barCount * gridStep}px)` : "";
+    const gridStyle = barCount ? `max-height:calc(100vh - ${300 + barCount * 80}px)` : "";
     const groupCounts = new Map();
     for (const s of students) {
       const g = state.studentGroupMap.get(s.id);
@@ -3009,9 +3011,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Поповер отметки / итоговой                                         */
   /* ------------------------------------------------------------------ */
 
+  function popoverAnchor(rect) {
+    return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+  }
+
   function openMarkPopover(lesson, student, anchor) {
     const r = anchor.getBoundingClientRect();
-    state.popover = { type: "mark", lessonId: lesson.uuid, studentId: student.id, x: r.left, y: r.bottom };
+    state.popover = { type: "mark", lessonId: lesson.uuid, studentId: student.id, ...popoverAnchor(r) };
     renderPopover();
   }
 
@@ -3037,7 +3043,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const value = m?.mark || "";
     const type = m?.type || "";
     const comment = m?.comment || "";
-    const { x, y } = popoverPos(p, 318, 372);
+    const { x, y } = popoverPos(p, Math.min(318, window.innerWidth - 24), Math.min(372, window.innerHeight - 24));
     popLayer.innerHTML = `
       <div class="pop" style="left:${x}px;top:${y}px" role="dialog">
         <h4>${esc(shortName(student))}</h4>
@@ -3070,7 +3076,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function renderFinalPopover(p) {
     const student = state.students.find((s) => s.id === p.studentId);
     const cur = finalEffective(p.studentId, p.period);
-    const { x, y } = popoverPos(p, 288, 300);
+    const { x, y } = popoverPos(p, Math.min(288, window.innerWidth - 24), Math.min(300, window.innerHeight - 24));
     return `
       <div class="pop" style="left:${x}px;top:${y}px;width:288px" role="dialog">
         <h4>${esc(shortName(student || {}))}</h4>
@@ -3089,12 +3095,42 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function popoverPos(p, w, h) {
-    let x = p.x;
-    let y = p.y + 6;
-    if (x + w > window.innerWidth - 12) x = window.innerWidth - w - 12;
-    if (x < 12) x = 12;
-    if (y + h > window.innerHeight - 12) y = Math.max(12, p.y - h - 8);
-    return { x, y };
+    const margin = 12;
+    const gap = 8;
+    const left = p.left ?? p.x ?? margin;
+    const right = p.right ?? left;
+    const top = p.top ?? Math.max(margin, (p.y || margin) - 40);
+    const bottom = p.bottom ?? (p.y || top + 40);
+    const maxX = Math.max(margin, window.innerWidth - w - margin);
+    const maxY = Math.max(margin, window.innerHeight - h - margin);
+    const clamp = (x, y) => ({
+      x: Math.max(margin, Math.min(x, maxX)),
+      y: Math.max(margin, Math.min(y, maxY)),
+    });
+    const anchor = { left, right, top, bottom };
+    const intersects = (pos) =>
+      !(pos.x + w <= anchor.left || pos.x >= anchor.right || pos.y + h <= anchor.top || pos.y >= anchor.bottom);
+    const candidates = [
+      clamp(left, bottom + gap),
+      clamp(left, top - h - gap),
+      clamp(right + gap, top),
+      clamp(left - w - gap, top),
+    ];
+    for (const pos of candidates) {
+      if (!intersects(pos)) return pos;
+    }
+    let best = candidates[0];
+    let bestArea = Infinity;
+    for (const pos of candidates) {
+      const iw = Math.max(0, Math.min(pos.x + w, anchor.right) - Math.max(pos.x, anchor.left));
+      const ih = Math.max(0, Math.min(pos.y + h, anchor.bottom) - Math.max(pos.y, anchor.top));
+      const area = iw * ih;
+      if (area < bestArea) {
+        bestArea = area;
+        best = pos;
+      }
+    }
+    return best;
   }
 
   function closePopover() {
@@ -3839,7 +3875,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             </select>
           </div>
           ${state.mobile ? `<div class="switch">
-            <div class="txt"><b>Масштаб интерфейса</b><span id="zoom-label">${Math.round(uiScale() * 100)}% · пинч двумя пальцами</span></div>
+            <div class="txt"><b>Масштаб журнала</b><span id="zoom-label">${Math.round(uiScale() * 100)}% · пинч двумя пальцами в журнале</span></div>
             <div style="display:flex;gap:6px;align-items:center">
               <button class="btn sm" data-act="zoom-out" aria-label="Уменьшить масштаб">−</button>
               <button class="btn sm" data-act="zoom-reset">100%</button>
@@ -4471,8 +4507,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       type: "mark",
       lessonId: lesson.uuid,
       studentId: student.id,
-      x: rect.left,
-      y: rect.bottom,
+      ...popoverAnchor(rect),
     };
     renderMain();
     renderPopover();
@@ -4880,7 +4915,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const period = el.dataset.p;
     const r = el.getBoundingClientRect();
     state.popoverOpenedAt = Date.now();
-    state.popover = { type: "final", studentId, period, x: r.left, y: r.bottom };
+    state.popover = { type: "final", studentId, period, ...popoverAnchor(r) };
     renderPopover();
   }
 

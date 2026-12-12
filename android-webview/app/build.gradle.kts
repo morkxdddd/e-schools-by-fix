@@ -10,8 +10,8 @@ android {
         applicationId = "by.eschools.plus.webview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1122
-        versionName = "1.12.2"
+        versionCode = 1124
+        versionName = "1.12.4"
     }
 
     buildTypes {
