@@ -31,7 +31,7 @@ $("open").addEventListener("click", async () => {
 });
 
 $("login").addEventListener("click", async () => {
-  await chrome.tabs.create({ url: "https://e-schools.by/" });
+  await chrome.tabs.create({ url: "https://staff.e-schools.by/" });
   window.close();
 });
 

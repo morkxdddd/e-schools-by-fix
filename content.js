@@ -1755,7 +1755,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <div><b>3.</b> Нажмите кнопку с шапочкой в правом нижнем углу.</div>
         </div>
         <div class="actions">
-          <button class="btn primary" data-act="open-site">${ic("logout", 15)} Открыть e-schools.by</button>
+          <button class="btn primary" data-act="open-site">${ic("logout", 15)} Открыть staff.e-schools.by</button>
           <button class="btn" data-act="recheck">${ic("refresh", 15)} Я уже вошёл</button>
         </div>
       </div>`;
@@ -3897,7 +3897,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         loadMeta(true);
         break;
       case "open-site":
-        window.open("https://e-schools.by/", "_blank", "noopener");
+        window.location.href = "https://staff.e-schools.by/";
         break;
       case "cell":
         onCellClick(el, e);
