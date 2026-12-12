@@ -539,6 +539,7 @@
     authError: false,
     authTokenFailed: null,
     view: "dashboard",
+    settingsTab: "main",
     settings: readSettings(),
     me: null,
     school: null,
@@ -548,6 +549,7 @@
     assignments: [],
     allAssignments: [],
     allClasses: [],
+    schoolTeachers: [],
     serverRoles: [],
     roleStore: null,
     roles: { teacher: false, classTeacher: false, classId: null, headTeacher: false },
@@ -564,9 +566,11 @@
     adminError: null,
     adminDirty: false,
     adminLocal: false,
+    adminMode: "none",
     adminReqId: 0,
     activeGroups: [],
     studentGroupMap: new Map(),
+    editableStudentIds: new Set(),
     journalGroupRestricted: false,
     journalGroupNote: "",
     headTeacher: false,
@@ -958,6 +962,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 }
 .cell:hover { background: color-mix(in srgb, var(--primary) 7%, transparent); }
 .cell.sel { background: color-mix(in srgb, var(--primary) 14%, transparent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent); }
+.cell.readonly { cursor: default; }
+.cell.readonly:hover { background: transparent; }
+.cell.readonly .chip { opacity: .82; }
 .chip {
   min-width: 28px; height: 28px; padding: 0 6px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
   font-weight: 750; font-size: 12.5px; letter-spacing: -.2px; border: 1px solid transparent;
@@ -1104,6 +1111,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .grow { flex: 1; }
 .hr { height: 1px; background: var(--line); margin: 16px 0; }
 .kbd { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 5px; color: var(--muted); }
+.settings-tabs { display: flex; gap: 4px; margin: -4px 0 16px; border-bottom: 1px solid var(--line); }
+.settings-tab {
+  border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted);
+  padding: 9px 12px; font-size: 13px; font-weight: 600; border-radius: 8px 8px 0 0;
+}
+.settings-tab:hover { background: var(--hover); color: var(--text); }
+.settings-tab.active { color: var(--primary-text); border-bottom-color: var(--primary); background: var(--primary-soft); }
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
 .panel h3 { margin: 0 0 3px; font-size: 13.5px; }
@@ -1120,6 +1134,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 10.5px; color: var(--muted); }
 .pill.ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
 .pill.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; }
+.pill.status-server { color: var(--success); background: var(--success-soft); border-color: transparent; }
+.pill.status-local { color: var(--primary-text); background: var(--primary-soft); border-color: transparent; }
+.pill.status-class { color: var(--warning); background: var(--warning-soft); border-color: transparent; }
 .audit { font: 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 300px; overflow: auto; background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; padding: 9px; }
 .audit .e { padding: 3px 0; border-bottom: 1px dashed var(--line2); }
 .audit .e b { color: var(--primary-text); }
@@ -1232,6 +1249,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
 .app.mobile .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app.mobile .settings-grid { grid-template-columns: minmax(0, 1fr); }
+.app.mobile .settings-tabs { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+.app.mobile .settings-tabs::-webkit-scrollbar { display: none; }
+.app.mobile .settings-tab { flex: none; }
 .app.mobile .switch { flex-wrap: wrap; gap: 6px 10px; }
 .app.mobile .switch .txt { flex: 1 1 150px; }
 .app.mobile .hero { padding: 14px; }
@@ -1829,10 +1849,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         }
       });
 
+      let localSubgroupsAll = {};
+      try {
+        const stored = await chrome.storage.local.get(SUBGROUPS_KEY);
+        localSubgroupsAll = stored?.[SUBGROUPS_KEY] && typeof stored[SUBGROUPS_KEY] === "object" ? stored[SUBGROUPS_KEY] : {};
+      } catch {}
+      const meName = String(me.full_name || "").trim().toLowerCase();
       const list = [];
       const all = [];
       const classItems = new Map();
+      const schoolTeachers = new Map();
       classArr.forEach((c, idx) => {
+        if (c.teacher?.id) schoolTeachers.set(c.teacher.id, { id: c.teacher.id, name: fullName(c.teacher) });
+        else if (c.teacher_id) schoolTeachers.set(c.teacher_id, { id: c.teacher_id, name: c.teacher_name || "Учитель" });
         const classLabel = `${c.level} ${c.label}`;
         const cls = {
           id: c.uuid,
@@ -1846,6 +1875,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         for (const s of subs[idx]) {
           const templates = Array.isArray(s.templates) ? s.templates : [];
           for (const t of templates.length ? templates : [null]) {
+            if (t?.teacher?.id) schoolTeachers.set(t.teacher.id, { id: t.teacher.id, name: fullName(t.teacher) });
             const item = {
               key: `${c.uuid}:${s.uuid}:${t?.uuid || "0"}`,
               classId: c.uuid,
@@ -1871,8 +1901,49 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             }
             if (state.roles.teacher && t && t.teacher?.id === me.profile_id) list.push(item);
           }
+          const subjectUuid = s.school_subject?.uuid || s.uuid;
+          const subjectType = s.type || "SUBJECT";
+          const localEntry = localSubgroupsAll[`${c.uuid}:${subjectUuid}:${subjectType}`];
+          const ownLocal = Array.isArray(localEntry?.groups)
+            ? localEntry.groups.find((g) =>
+                (g?.teacherId && g.teacherId === me.profile_id) ||
+                (!g?.teacherId && meName && localGroupTeacherName(g).toLowerCase() === meName)
+              )
+            : null;
+          if (
+            state.roles.teacher &&
+            ownLocal &&
+            !list.some((x) => x.classId === c.uuid && x.subjectUuid === subjectUuid && x.subjectType === subjectType)
+          ) {
+            const base = templates[0] || null;
+            list.push({
+              key: `${c.uuid}:${subjectUuid}:local:${me.profile_id}`,
+              classId: c.uuid,
+              classLabel,
+              classLevel: c.level,
+              className: c.label,
+              subjectId: s.uuid,
+              subjectUuid,
+              subjectType,
+              partitionType: s.partition_type || "CLASS",
+              subjectName: s.school_subject?.summary || s.summary || "Предмет",
+              templateId: base?.uuid || null,
+              groupId: base?.study_group?.uuid || c.uuid,
+              groupName: "локально",
+              hours: base?.study_hours || null,
+              teacherId: me.profile_id,
+              teacherName: me.full_name || fullName(me) || "Текущий учитель",
+            });
+          }
         }
       });
+      if (me.profile_id) {
+        schoolTeachers.set(me.profile_id, {
+          id: me.profile_id,
+          name: me.full_name || fullName(me) || "Текущий учитель",
+        });
+      }
+      state.schoolTeachers = [...schoolTeachers.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
       list.sort((a, b) => b.classLevel - a.classLevel || a.classLabel.localeCompare(b.classLabel, "ru") || a.subjectName.localeCompare(b.subjectName, "ru"));
       all.sort((a, b) => b.classLevel - a.classLevel || a.classLabel.localeCompare(b.classLabel, "ru") || a.subjectName.localeCompare(b.subjectName, "ru") || (a.groupName || "").localeCompare(b.groupName || "", "ru"));
       state.assignments = list;
@@ -1947,9 +2018,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return !!(cls?.teacherId && cls.teacherId === state.me?.profile_id);
   }
 
+  function canEditStudent(student) {
+    if (!student) return false;
+    if (!state.studentGroupMap.size) return true;
+    if (canViewAllSubgroups(state.active)) return true;
+    return state.editableStudentIds.has(student.id);
+  }
+
   async function applyJournalGrouping(assignment, allStudents) {
     state.activeGroups = [];
     state.studentGroupMap = new Map();
+    state.editableStudentIds = new Set(allStudents.map((s) => s.id));
     state.journalGroupRestricted = false;
     state.journalGroupNote = "";
     if (!assignment?.subjectUuid || !assignment?.subjectType) return allStudents;
@@ -1965,26 +2044,27 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       teacherName: localGroupTeacherName(g),
       studentIds: [...new Set(Array.isArray(g?.studentIds) ? g.studentIds : [])].filter((id) => byId.has(id)),
     })).filter((g) => g.teacherId || g.teacherName || g.studentIds.length);
-
-    if (!groups.length || !groups.some((g) => g.teacherId || g.teacherName)) return allStudents;
+    if (!groups.length) return allStudents;
 
     const showAll = canViewAllSubgroups(assignment);
     const meId = state.me?.profile_id || "";
     const meName = String(state.me?.full_name || "").trim().toLowerCase();
-    let visible = groups;
-    if (!showAll) {
-      visible = groups.filter((g) => (meId && g.teacherId === meId) || (!g.teacherId && meName && g.teacherName.toLowerCase() === meName));
+    const ownGroups = groups.filter((g) => (meId && g.teacherId === meId) || (!g.teacherId && meName && g.teacherName.toLowerCase() === meName));
+
+    // Everyone sees all groups and all marks. Only the teacher's own groups
+    // (or head teacher / class teacher) are editable.
+    const editable = new Set();
+    if (showAll) {
+      allStudents.forEach((s) => editable.add(s.id));
+    } else {
+      ownGroups.forEach((g) => g.studentIds.forEach((id) => { if (byId.has(id)) editable.add(id); }));
       state.journalGroupRestricted = true;
-    }
-    if (!visible.length) {
-      state.journalGroupNote = "Вы не назначены ни в одну подгруппу по этому предмету. Обратитесь к завучу.";
-      return [];
     }
 
     const seen = new Set();
     const ordered = [];
     const active = [];
-    for (const g of visible) {
+    for (const g of groups) {
       const list = [];
       for (const id of g.studentIds) {
         if (seen.has(id)) continue;
@@ -1998,23 +2078,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (list.length) active.push({ ...g, students: list });
     }
 
-    if (showAll) {
-      const rest = allStudents.filter((s) => !seen.has(s.id));
-      if (rest.length) {
-        const g = { teacherId: "", teacherName: "Без подгруппы", studentIds: rest.map((s) => s.id) };
-        rest.forEach((s) => state.studentGroupMap.set(s.id, g));
-        active.push({ ...g, students: rest });
-        ordered.push(...rest);
-      }
+    const rest = allStudents.filter((s) => !seen.has(s.id));
+    if (rest.length) {
+      const g = { teacherId: "", teacherName: "Без подгруппы", studentIds: rest.map((s) => s.id) };
+      rest.forEach((s) => state.studentGroupMap.set(s.id, g));
+      active.push({ ...g, students: rest });
+      ordered.push(...rest);
     }
 
     state.activeGroups = active;
+    state.editableStudentIds = editable;
     if (state.journalGroupRestricted) {
-      if (!ordered.length) {
-        state.journalGroupNote = "В вашей подгруппе нет учеников.";
+      if (!ownGroups.length) {
+        state.journalGroupNote = "Показаны все подгруппы. Вы не назначены ни в одну из них — отметки доступны только для просмотра.";
       } else {
-        const names = visible.map((g) => g.teacherName || "Учитель не указан").join(", ");
-        state.journalGroupNote = `Показана только ваша подгруппа: ${names}.`;
+        const names = ownGroups.map((g) => g.teacherName || "Учитель не указан").join(", ");
+        state.journalGroupNote = `Показаны все подгруппы. Изменять отметки можно только в вашей: ${names}.`;
       }
     }
     return ordered;
@@ -3033,12 +3112,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const staged = state.changes.has(key);
     const sel = state.sel.has(key);
     const tone = m ? toneForMark(m.mark) : "empty";
-    const title = m
-      ? [m.mark, m.type ? MARK_TYPES[m.type] || m.type : "", m.comment || ""].filter(Boolean).join(" · ")
-      : "Поставить отметку";
+    const editable = canEditStudent(student);
+    const title = !editable
+      ? "Только просмотр — другая подгруппа"
+      : m
+        ? [m.mark, m.type ? MARK_TYPES[m.type] || m.type : "", m.comment || ""].filter(Boolean).join(" · ")
+        : "Поставить отметку";
     return `<td class="${state.hotCol === ci ? "col-hot" : ""}">
-      <button class="cell ${staged ? "staged" : ""} ${sel ? "sel" : ""}" data-act="cell" data-l="${lesson.uuid}" data-s="${student.id}" data-r="${ri}" data-c="${ci}" title="${esc(title)}">
-        ${m ? `<span class="chip ${tone}">${esc(m.mark)}</span>` : `<span class="plus">+</span>`}
+      <button class="cell ${staged ? "staged" : ""} ${sel ? "sel" : ""} ${editable ? "" : "readonly"}" data-act="cell" data-l="${lesson.uuid}" data-s="${student.id}" data-r="${ri}" data-c="${ci}" title="${esc(title)}" ${editable ? "" : 'aria-disabled="true"'}>
+        ${m ? `<span class="chip ${tone}">${esc(m.mark)}</span>` : editable ? `<span class="plus">+</span>` : `<span class="muted">·</span>`}
       </button>
     </td>`;
   }
@@ -3087,6 +3169,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function openMarkPopover(lesson, student, anchor) {
+    if (!canEditStudent(student)) {
+      toast("Это другая подгруппа — доступно только для просмотра");
+      return;
+    }
     const r = anchor.getBoundingClientRect();
     state.popover = { type: "mark", lessonId: lesson.uuid, studentId: student.id, ...popoverAnchor(r) };
     renderPopover();
@@ -3392,6 +3478,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return state.adminSubjects.find((s) => s.key === state.adminSubjectKey) || null;
   }
 
+  function adminStatusInfo(def) {
+    const status = def?.status || (def?.serverGroupCount > 0 ? "server" : def?.partitionType === "GROUP" ? "server" : "class");
+    return {
+      server: { label: "есть на сервере", cls: "status-server" },
+      local: { label: "есть локально", cls: "status-local" },
+      class: { label: "без подгрупп", cls: "status-class" },
+      none: { label: "без подгрупп", cls: "status-class" },
+    }[status] || { label: "без подгрупп", cls: "status-class" };
+  }
+
+  function adminStatusPill(def) {
+    const info = adminStatusInfo(def);
+    return `<span class="pill ${info.cls}">${info.label}</span>`;
+  }
+
   function adminSubgroupsKey(def = adminSubjectDef(), classId = state.adminClassId) {
     if (!def || !classId) return "";
     return `${classId}:${def.subjectUuid}:${def.subjectType}`;
@@ -3408,11 +3509,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
   }
 
-  async function writeLocalSubgroups(key, groups) {
+  async function writeLocalSubgroups(key, groups, mode = "groups") {
     if (!key) throw new Error("Не выбран класс или предмет");
     const data = await chrome.storage.local.get(SUBGROUPS_KEY);
     const all = data?.[SUBGROUPS_KEY] && typeof data[SUBGROUPS_KEY] === "object" ? data[SUBGROUPS_KEY] : {};
-    all[key] = {
+    const entry = {
       savedAt: Date.now(),
       groups: groups.map((g) => ({
         uuid: g.uuid || "",
@@ -3422,6 +3523,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         studentIds: [...(g.studentIds || [])],
       })),
     };
+    if (mode === "class") entry.mode = "class";
+    all[key] = entry;
     await chrome.storage.local.set({ [SUBGROUPS_KEY]: all });
   }
 
@@ -3473,13 +3576,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.adminLoading = true;
     state.adminDirty = false;
     state.adminLocal = false;
+    state.adminMode = "none";
     renderMain();
     try {
       const data = await api(`/education/planning/classes/${id}/educational_subjects`);
       if (req !== state.adminReqId) return;
       const seen = new Set();
-      const teacherMap = new Map();
+      const teacherMap = new Map((state.schoolTeachers || []).map((t) => [t.id, t]));
       const subjects = [];
+      let localAll = {};
+      try {
+        const stored = await chrome.storage.local.get(SUBGROUPS_KEY);
+        localAll = stored?.[SUBGROUPS_KEY] && typeof stored[SUBGROUPS_KEY] === "object" ? stored[SUBGROUPS_KEY] : {};
+      } catch {}
       for (const sub of Array.isArray(data) ? data : []) {
         const school = sub.school_subject || {};
         const subjectUuid = school.uuid || sub.uuid;
@@ -3499,6 +3608,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           });
         }
         const groupSubject = school.as_json?.subject || school.as_json || school;
+        // Local entries are keyed by class + subject, not by subject alone.
+        const local = localAll[`${id}:${key}`];
+        const localStatus = local?.mode === "class"
+          ? "class"
+          : Array.isArray(local?.groups) && local.groups.length
+            ? "local"
+            : null;
         subjects.push({
           key,
           subjectUuid,
@@ -3507,6 +3623,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           label: groupSubject?.summary || school.summary || sub.summary || "Предмет",
           summary: groupSubject,
           groupTeachers,
+          localStatus,
+          serverGroupCount: 0,
+          status: localStatus || "class",
         });
       }
       if (state.me?.profile_id && !teacherMap.has(state.me.profile_id)) {
@@ -3518,9 +3637,24 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const teachers = [...teacherMap.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
       subjects.forEach((s) => { s.teachers = teachers; });
       subjects.sort((a, b) => a.label.localeCompare(b.label, "ru"));
+      // Server groups are not reflected by partition_type: a "CLASS" subject can
+      // still have group lists. Check every subject once for the status labels.
+      await mapLimit(subjects, 6, async (s) => {
+        try {
+          const groups = await api(`/education/planning/classes/${id}/subjects/${s.subjectUuid}/${s.subjectType}/groups`);
+          s.serverGroupCount = Array.isArray(groups) ? groups.length : 0;
+        } catch (e) {
+          if (e instanceof AuthError) throw e;
+          s.serverGroupCount = 0;
+        }
+      });
+      if (req !== state.adminReqId) return;
+      subjects.forEach((s) => {
+        s.status = s.localStatus || (s.serverGroupCount > 0 ? "server" : "class");
+      });
       state.adminTeachers = teachers;
       state.adminSubjects = subjects;
-      state.adminSubjectKey = (subjects.find((s) => s.partitionType === "GROUP") || subjects[0])?.key || "";
+      state.adminSubjectKey = (subjects.find((s) => s.status === "server") || subjects.find((s) => s.partitionType === "GROUP") || subjects[0])?.key || "";
       state.adminLoading = false;
       renderMain();
       if (state.adminSubjectKey) await loadAdminGroups();
@@ -3578,7 +3712,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       });
       const local = await readLocalSubgroups(adminSubgroupsKey(def, state.adminClassId));
       if (req !== state.adminReqId) return;
-      if (local) {
+      state.adminMode = serverGroups.length ? "server" : "none";
+      if (local?.mode === "class") {
+        state.adminGroups = [];
+        state.adminLocal = true;
+        state.adminMode = "class";
+        def.status = "class";
+      } else if (local && local.groups.length) {
         state.adminGroups = local.groups.map((g, i) => {
           const teacher = teachers.find((t) => t.id === g.teacherId) ||
             teachers.find((t) => t.name === (g.teacherName || g.name)) ||
@@ -3594,9 +3734,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           };
         });
         state.adminLocal = true;
+        state.adminMode = "local";
+        def.status = "local";
       } else {
         state.adminGroups = serverGroups;
         state.adminLocal = false;
+        def.status = serverGroups.length ? "server" : "class";
       }
     } catch (e) {
       if (req !== state.adminReqId) return;
@@ -3708,7 +3851,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       await writeLocalSubgroups(key, groups);
       state.adminGroups = groups;
       state.adminLocal = true;
+      state.adminMode = "local";
       state.adminDirty = false;
+      if (def) def.status = "local";
       toast("Подгруппы сохранены локально", "ok");
     } catch (e) {
       state.adminError = e?.message || "Не удалось сохранить подгруппы локально";
@@ -3737,6 +3882,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       await clearLocalSubgroups(key);
       state.adminDirty = false;
       state.adminLocal = false;
+      if (def) def.status = def.partitionType === "GROUP" ? "server" : "none";
+      state.adminMode = def?.status || "none";
       await loadAdminGroups();
     } catch (e) {
       state.adminError = e?.message || "Не удалось вернуть серверные подгруппы";
@@ -3746,8 +3893,60 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
   }
 
+  async function makeAdminSubjectClass() {
+    if (!state.rolesUnlocked) return;
+    const def = adminSubjectDef();
+    const key = adminSubgroupsKey(def, state.adminClassId);
+    if (!def || !key) return;
+    if (state.adminDirty) {
+      toast("Сначала сохраните или отмените изменения", "err");
+      return;
+    }
+    const ok = await confirmDialog({
+      title: "Сделать предмет обычным?",
+      sub: `${def.label}, ${adminClassName(state.adminClassId)}: журнал будет показывать весь класс без деления на подгруппы. Это только локальная настройка, сайт не изменится.`,
+      okLabel: "Сделать обычным",
+    });
+    if (!ok) return;
+    state.adminSaving = true;
+    state.adminError = null;
+    renderMain();
+    try {
+      await writeLocalSubgroups(key, [], "class");
+      state.adminGroups = [];
+      state.adminLocal = true;
+      state.adminMode = "class";
+      state.adminDirty = false;
+      def.status = "class";
+      toast("Предмет будет показываться без подгрупп", "ok");
+    } catch (e) {
+      state.adminError = e?.message || "Не удалось сохранить настройку";
+    } finally {
+      state.adminSaving = false;
+      renderMain();
+    }
+  }
+
   function adminClassName(id) {
     return state.allClasses.find((c) => c.id === id)?.label || "—";
+  }
+
+  function openAdminSubjectPicker() {
+    if (!state.rolesUnlocked || !state.adminSubjects.length) return;
+    const current = state.adminSubjectKey;
+    state.modal = {
+      title: "Предмет",
+      sub: `${adminClassName(state.adminClassId)} · выберите предмет для настройки подгрупп`,
+      body: `<div style="display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto">
+        ${state.adminSubjects.map((s) => `<button class="btn" data-act="admin-subject-pick" data-key="${esc(s.key)}"
+          style="justify-content:space-between;text-align:left;height:auto;min-height:38px;padding:8px 10px;gap:10px;${s.key === current ? "border-color:var(--primary);background:var(--primary-soft)" : ""}">
+          <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.label)}</span>
+          ${adminStatusPill(s)}
+        </button>`).join("")}
+      </div>`,
+      cancelLabel: "Закрыть",
+    };
+    renderModal();
   }
 
   function renderAdminSubgroups() {
@@ -3768,6 +3967,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       body = `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">Выберите предмет.</p></div>`;
     } else if (state.adminClassId && !state.adminSubjects.length) {
       body = `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">В этом классе нет предметов.</p></div>`;
+    } else if (def && state.adminMode === "class") {
+      body = `<div class="empty" style="padding:18px">
+        <h4 style="margin:0 0 4px;font-size:14px">Обычный предмет без подгрупп</h4>
+        <p class="muted" style="margin:0 0 10px">Для этого предмета локально отключено деление на подгруппы. Журнал покажет весь класс.</p>
+        <button class="btn" data-act="admin-groups-reset">${ic("refresh", 14)} Вернуть подгруппы</button>
+      </div>`;
     } else if (def) {
       const teacherOptions = [...(state.adminTeachers || [])];
       for (const g of groups) {
@@ -3804,7 +4009,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               </tbody>
             </table>
           </div>`
-        : `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">${groups.length ? "В классе нет учеников." : "На сервере подгрупп нет. Нажмите «+ Подгруппа», чтобы создать локальные."}</p></div>`;
+        : `<div class="empty" style="padding:18px"><p class="muted" style="margin:0">${groups.length ? "В классе нет учеников." : "Подгрупп нет — предмет по умолчанию показывается без подгрупп. Можно создать локальные."}</p></div>`;
       body = `
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px">
           ${groupSelects}
@@ -3814,6 +4019,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         ${groups.length < 2 ? `<div class="muted" style="margin-top:8px;font-size:11.5px">Для сохранения нужно минимум две подгруппы.</div>` : ""}
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
           <button class="btn primary" data-act="admin-groups-save" ${!state.adminDirty || state.adminSaving || groups.length < 2 ? "disabled" : ""}>${state.adminSaving ? "Сохраняем…" : "Сохранить локально"}</button>
+          ${state.adminMode === "server" || state.adminMode === "local" ? `<button class="btn danger" data-act="admin-groups-class" ${state.adminDirty || state.adminSaving ? "disabled" : ""}>${ic("users", 14)} Сделать обычным предметом</button>` : ""}
           ${state.adminLocal ? `<button class="btn" data-act="admin-groups-reset" ${state.adminSaving ? "disabled" : ""}>Вернуть серверные</button>` : ""}
           <button class="btn" data-act="admin-groups-reload" ${!state.adminDirty || state.adminSaving ? "disabled" : ""}>Отменить изменения</button>
         </div>`;
@@ -3826,13 +4032,139 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           ${classes.map((c) => `<option value="${esc(c.id)}" ${c.id === classId ? "selected" : ""}>${esc(c.label)}</option>`).join("") || `<option value="">Нет классов</option>`}
         </select>
         <button class="btn" data-act="admin-load" ${loading || !classes.length ? "disabled" : ""}>${ic("refresh", 14)} Показать</button>
-        ${subjects.length ? `<select class="select" data-act="admin-subject" style="width:210px" ${loading ? "disabled" : ""}>
-          ${subjects.map((s) => `<option value="${esc(s.key)}" ${s.key === state.adminSubjectKey ? "selected" : ""}>${esc(s.label)}${s.partitionType === "GROUP" ? "" : " · нет на сервере"}</option>`).join("")}
-        </select>` : ""}
-        ${def ? `<span class="pill ${state.adminLocal || !groups.length ? "warn" : ""}">${state.adminLocal ? "Локальная версия" : groups.length ? "С сервера" : "На сервере нет"}</span>` : ""}
+        ${subjects.length ? `<button class="btn" data-act="admin-subject-open" style="max-width:320px;justify-content:space-between;gap:8px" ${loading ? "disabled" : ""}>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(def?.label || "Выберите предмет")}</span>
+          ${def ? adminStatusPill(def) : ""}
+          ${ic("chevron", 13)}
+        </button>` : ""}
       </div>
       ${body}
     </div>`;
+  }
+
+  function renderSubgroupFilePanel() {
+    return `
+      <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:12px">
+        <h4 style="margin:0 0 4px;font-size:14px">Файл настроек</h4>
+        <p class="sub" style="margin-top:0">В файл попадают только локальные подгруппы: классы, предметы и идентификаторы учеников. Роли и пароль не выгружаются.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" data-act="subgroups-export">${ic("download", 14)} Выгрузить подгруппы</button>
+          <button class="btn" data-act="subgroups-import-pick">${ic("download", 14)} Загрузить подгруппы</button>
+          <input type="file" id="subgroups-import-file" data-act="subgroups-import" accept=".json,application/json" style="display:none">
+        </div>
+      </div>`;
+  }
+
+  function normalizeImportedSubgroup(entry) {
+    const groups = (Array.isArray(entry?.groups) ? entry.groups : [])
+      .filter((g) => g && typeof g === "object")
+      .slice(0, 100)
+      .map((g) => ({
+        uuid: String(g.uuid || ""),
+        name: String(g.name || ""),
+        teacherId: String(g.teacherId || ""),
+        teacherName: String(g.teacherName || ""),
+        summary: typeof g.summary === "string" ? g.summary : "",
+        studentIds: Array.isArray(g.studentIds) ? [...new Set(g.studentIds.map(String))] : [],
+      }));
+    const result = { savedAt: Number(entry?.savedAt) || Date.now(), groups };
+    if (entry?.mode === "class") result.mode = "class";
+    return result;
+  }
+
+  async function exportSubgroupsFile() {
+    if (!state.rolesUnlocked) return;
+    try {
+      if (typeof chrome === "undefined" || !chrome.storage?.local) throw new Error("Хранилище расширения недоступно");
+      const data = await chrome.storage.local.get(SUBGROUPS_KEY);
+      const subgroups = data?.[SUBGROUPS_KEY] && typeof data[SUBGROUPS_KEY] === "object" ? data[SUBGROUPS_KEY] : {};
+      const count = Object.keys(subgroups).length;
+      if (!count) {
+        toast("Локальных подгрупп пока нет", "err");
+        return;
+      }
+      const payload = {
+        format: "es-plus.subgroups",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        subgroups,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `es-plus-subgroups-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(`Выгружено записей: ${count}`, "ok");
+    } catch (e) {
+      toast(e?.message || "Не удалось выгрузить подгруппы", "err");
+    }
+  }
+
+  function readFileText(file) {
+    if (typeof file.text === "function") return file.text();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error || new Error("Не удалось прочитать файл"));
+      reader.readAsText(file);
+    });
+  }
+
+  async function importSubgroupsFile(file) {
+    if (!file || !state.rolesUnlocked) return;
+    if (state.adminDirty) {
+      toast("Сначала сохраните или отмените изменения подгрупп", "err");
+      return;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(await readFileText(file));
+    } catch {
+      toast("Файл не является корректным JSON", "err");
+      return;
+    }
+    const source = payload?.subgroups ?? payload;
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      toast("В файле нет локальных подгрупп", "err");
+      return;
+    }
+    const imported = {};
+    for (const [key, entry] of Object.entries(source)) {
+      if (typeof key !== "string" || !key || !entry || typeof entry !== "object") continue;
+      const normalized = normalizeImportedSubgroup(entry);
+      if (normalized.groups.length || normalized.mode === "class") imported[key] = normalized;
+    }
+    const count = Object.keys(imported).length;
+    if (!count) {
+      toast("В файле нет корректных подгрупп", "err");
+      return;
+    }
+    const ok = await confirmDialog({
+      title: "Загрузить подгруппы?",
+      sub: `Записей в файле: ${count}. Совпадающие классы и предметы будут заменены, остальные локальные подгруппы останутся. Роли и пароль не изменятся.`,
+      okLabel: "Загрузить",
+    });
+    if (!ok) return;
+    try {
+      if (typeof chrome === "undefined" || !chrome.storage?.local) throw new Error("Хранилище расширения недоступно");
+      const data = await chrome.storage.local.get(SUBGROUPS_KEY);
+      const all = data?.[SUBGROUPS_KEY] && typeof data[SUBGROUPS_KEY] === "object" ? data[SUBGROUPS_KEY] : {};
+      Object.assign(all, imported);
+      await chrome.storage.local.set({ [SUBGROUPS_KEY]: all });
+      for (const subject of state.adminSubjects || []) {
+        const entry = imported[adminSubgroupsKey(subject, state.adminClassId)];
+        if (!entry) continue;
+        subject.status = entry.mode === "class" ? "class" : entry.groups.length ? "local" : subject.status;
+      }
+      toast(`Загружено записей: ${count}`, "ok");
+      if (state.adminClassId) await loadAdminGroups();
+      else renderMain();
+    } catch (e) {
+      toast(e?.message || "Не удалось загрузить подгруппы", "err");
+    }
   }
 
   function renderRoleSettingsPanel() {
@@ -3863,6 +4195,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     } else {
       const selectedClass = state.allClasses.find((c) => c.id === roles.classId);
       body = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 8px;flex-wrap:wrap">
+          <span class="pill ok">Админ-панель разблокирована</span>
+          <button class="btn sm" data-act="role-lock">${ic("logout", 14)} Заблокировать</button>
+        </div>
         <h4 style="margin:12px 0 4px;font-size:14px">Роли</h4>
         <p class="sub" style="margin-top:4px">Роли действуют только в расширении и не меняют права на сайте. Сервер по-прежнему проверяет доступ к каждому действию.</p>
         <div class="switch">
@@ -3884,17 +4220,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <button class="toggle ${roles.headTeacher ? "on" : ""}" data-act="role-toggle" data-role="headTeacher" aria-label="Завуч"></button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-          <button class="btn" data-act="role-lock">${ic("logout", 14)} Заблокировать</button>
           <button class="btn" data-act="role-reset">${ic("refresh", 14)} Сбросить к ролям сайта</button>
         </div>
         ${renderAdminSubgroups()}
+        ${renderSubgroupFilePanel()}
         <div class="muted" style="margin-top:10px;font-size:11.5px">${hasLocalPassword ? "Сейчас используется локальный пароль этого браузера." : "Сейчас используется общий пароль расширения. Можно задать локальный."}</div>
         ${passwordSetup}`;
     }
     return `
       <div class="panel" style="grid-column:1/-1">
-        <h3>Админ-меню</h3>
-        <p class="sub">Функции, защищённые паролем: роли и подгруппы</p>
+        <h3>Админ-панель</h3>
+        <p class="sub">Функции, защищённые паролем: роли, подгруппы и файл настроек</p>
         ${body}
         ${error}
       </div>`;
@@ -3903,11 +4239,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function renderSettingsView() {
     const me = state.me;
     const exp = tokenExpiry();
+    const tab = state.settingsTab === "admin" ? "admin" : "main";
     return `
       <div class="page-head">
         <div class="grow"><h2>Настройки</h2><p>Внешний вид, безопасность и журнал действий</p></div>
       </div>
-      <div class="settings-grid">
+      <div class="settings-tabs">
+        <button class="settings-tab ${tab === "main" ? "active" : ""}" data-act="settings-tab" data-tab="main">Основные</button>
+        <button class="settings-tab ${tab === "admin" ? "active" : ""}" data-act="settings-tab" data-tab="admin">Админ-панель</button>
+      </div>
+      ${tab === "admin" ? `<div class="settings-grid">${renderRoleSettingsPanel()}</div>` : `<div class="settings-grid">
         <div class="panel">
           <h3>Учётная запись</h3>
           <p class="sub">Данные берутся из текущей сессии сайта</p>
@@ -3918,8 +4259,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <button class="btn" data-act="refresh">${ic("refresh", 14)} Обновить данные</button>
           </div>
         </div>
-
-        ${renderRoleSettingsPanel()}
 
         <div class="panel">
           <h3>Сохранение</h3>
@@ -3981,7 +4320,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <span><span class="kbd">Esc</span> — закрыть</span>
           </div>
         </div>
-      </div>
+      </div>`}
     `;
   }
 
@@ -4163,6 +4502,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         setNav(false);
         setView("settings");
         break;
+      case "settings-tab":
+        state.settingsTab = el.dataset.tab === "admin" ? "admin" : "main";
+        renderMain();
+        break;
       case "view":
         setNav(false);
         setView(el.dataset.view);
@@ -4248,6 +4591,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           if (ok) loadAdminSubjects(shadow.querySelector('[data-act="admin-class"]')?.value || "");
         });
         break;
+      case "admin-subject-open":
+        openAdminSubjectPicker();
+        break;
+      case "admin-subject-pick": {
+        const pick = () => {
+          state.adminSubjectKey = el.dataset.key;
+          closeModal();
+          loadAdminGroups();
+        };
+        if (state.adminDirty) adminLeaveGuard().then((ok) => { if (ok) pick(); });
+        else pick();
+        break;
+      }
+      case "admin-groups-class":
+        makeAdminSubjectClass();
+        break;
       case "admin-group-add":
         addAdminGroup();
         break;
@@ -4264,6 +4623,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         adminLeaveGuard().then((ok) => {
           if (ok) loadAdminGroups();
         });
+        break;
+      case "subgroups-export":
+        exportSubgroupsFile();
+        break;
+      case "subgroups-import-pick":
+        shadow.getElementById("subgroups-import-file")?.click();
         break;
       case "students-page":
         loadStudentsPage(Number(el.dataset.page));
@@ -4424,6 +4789,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   async function onShellChange(e) {
     const el = e.target.closest("[data-act]");
     if (!el) return;
+    if (el.dataset.act === "subgroups-import") {
+      const file = el.files?.[0];
+      el.value = "";
+      if (file) importSubgroupsFile(file);
+      return;
+    }
     if (el.dataset.act === "admin-class") {
       const ok = await adminLeaveGuard();
       if (ok) loadAdminSubjects(el.value);
@@ -4554,6 +4925,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const lesson = state.lessons.find((l) => l.uuid === el.dataset.l);
     const student = state.students.find((s) => s.id === el.dataset.s);
     if (!lesson || !student || !isActiveStudent(student)) return;
+    if (!canEditStudent(student)) {
+      toast("Это другая подгруппа — доступно только для просмотра");
+      return;
+    }
     const key = `${lesson.uuid}:${student.id}`;
     if (e.shiftKey && state.anchor) {
       selectRange(state.anchor, { l: lesson.uuid, s: student.id });
@@ -4603,7 +4978,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const c2 = Math.max(ac, bc);
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
-        if (students[r] && lessons[c]) state.sel.add(`${lessons[c].uuid}:${students[r].id}`);
+        if (students[r] && lessons[c] && canEditStudent(students[r])) state.sel.add(`${lessons[c].uuid}:${students[r].id}`);
       }
     }
   }
@@ -4613,7 +4988,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* ------------------------------------------------------------------ */
 
   function stageMark(lesson, student, mark, extra = {}) {
-    if (!isActiveStudent(student)) return;
+    if (!isActiveStudent(student) || !canEditStudent(student)) return;
     const key = `${lesson.uuid}:${student.id}`;
     const existing = lesson.student_marks?.[student.id] || null;
     const type = extra.type !== undefined ? extra.type : existing?.type || null;
@@ -4689,7 +5064,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const [lessonId, studentId] = key.split(":");
       const lesson = state.lessons.find((l) => l.uuid === lessonId);
       const student = students.find((s) => s.id === studentId) || state.students.find((s) => s.id === studentId);
-      if (lesson && student) targets.push({ lesson, student });
+      if (lesson && student && canEditStudent(student)) targets.push({ lesson, student });
     }
     if (value === "__clear") {
       const withMark = targets.filter(({ lesson, student }) => lesson.student_marks?.[student.id]?.mark).length;
@@ -5182,11 +5557,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const lesson = lessons[c];
     const student = students[r];
     if (!isActiveStudent(student)) return;
+    const editable = canEditStudent(student);
     state.focus = { l: lesson.uuid, s: student.id };
 
     /* Отметка из меню: применяем с выбранными типом и комментарием */
     if (mark || isDeleteKey) {
-      if (e.repeat) return;
+      if (!editable || e.repeat) return;
       e.preventDefault();
       if (pop?.type === "mark") {
         const type = shadow.getElementById("pop-type")?.value || null;
@@ -5203,6 +5579,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
     if (e.key === "Enter") {
       e.preventDefault();
+      if (!editable) {
+        toast("Это другая подгруппа — доступно только для просмотра");
+        return;
+      }
       if (pop?.type === "mark") {
         savePopover();
         return;
@@ -5219,7 +5599,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const nr = Math.max(0, Math.min(students.length - 1, r + dr));
       const nc = Math.max(0, Math.min(lessons.length - 1, c + dc));
       state.focus = { l: lessons[nc].uuid, s: students[nr].id };
-      state.sel = new Set([`${lessons[nc].uuid}:${students[nr].id}`]);
+      state.sel = canEditStudent(students[nr]) ? new Set([`${lessons[nc].uuid}:${students[nr].id}`]) : new Set();
       renderMain();
       const el = shadow.querySelector(`.cell[data-l="${lessons[nc].uuid}"][data-s="${students[nr].id}"]`);
       el?.scrollIntoView({ block: "nearest", inline: "nearest" });
