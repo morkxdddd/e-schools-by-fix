@@ -22,8 +22,8 @@ android {
         applicationId = "by.eschools.plus.webview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1150
-        versionName = "1.15.0"
+        versionCode = 1160
+        versionName = "1.16.0"
     }
 
     signingConfigs {
