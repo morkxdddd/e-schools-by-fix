@@ -35,7 +35,8 @@ public final class MainActivity extends Activity {
     private static final String TAG = "ESPlusWebView";
     private static final String START_URL = "https://staff.e-schools.by/";
     private static final String STAFF_HOST = "staff.e-schools.by";
-    private static final String ROOT_DOMAIN = "e-schools.by";
+    // The site redirects to this OAuth server before showing the staff portal.
+    private static final String[] ALLOWED_DOMAINS = {"e-schools.by", "rios.unibel.by"};
 
     private WebView webView;
     private String contentScript;
@@ -72,6 +73,9 @@ public final class MainActivity extends Activity {
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
+        // Some OAuth pages reject the WebView marker in the user agent.
+        String userAgent = settings.getUserAgentString();
+        if (userAgent != null) settings.setUserAgentString(userAgent.replace("; wv", ""));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             cookies.setAcceptThirdPartyCookies(webView, true);
@@ -111,7 +115,10 @@ public final class MainActivity extends Activity {
         String host = uri.getHost();
         if (host == null) return false;
         host = host.toLowerCase();
-        return host.equals(ROOT_DOMAIN) || host.endsWith("." + ROOT_DOMAIN);
+        for (String domain : ALLOWED_DOMAINS) {
+            if (host.equals(domain) || host.endsWith("." + domain)) return true;
+        }
+        return false;
     }
 
     private void openExternally(Uri uri) {
@@ -175,6 +182,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (webView != null) webView.onPause();
+        CookieManager.getInstance().flush();
         super.onPause();
     }
 
