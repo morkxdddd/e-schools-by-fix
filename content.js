@@ -33,7 +33,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.16.4";
+    return "1.16.6";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -1075,6 +1075,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .pop .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .pop .row label { font-size: 11px; color: var(--muted); width: 44px; flex: none; }
 .pop .row .inp, .pop .row .select { flex: 1; height: 31px; font-size: 11.5px; }
+.pop .mark-mode { display: flex; gap: 4px; padding: 3px; margin-bottom: 8px; border-radius: 9px; background: var(--surface2); }
+.pop .mark-mode button { flex: 1; height: 27px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 650; }
+.pop .mark-mode button.active { background: var(--surface); color: var(--primary-text); box-shadow: var(--shadow); }
+.pop .frac-pick { display: flex; flex: 1; align-items: center; gap: 5px; min-width: 0; }
+.pop .frac-pick .select { flex: none; width: 62px; height: 31px; font-size: 11.5px; }
+.pop .frac-pick .btn { flex: none; height: 31px; padding: 0 9px; }
+.pop .frac-slash { color: var(--muted); font-weight: 700; }
 .pop .foot { display: flex; gap: 8px; margin-top: 11px; }
 .pop .foot .btn { flex: 1; height: 32px; }
 
@@ -3842,13 +3849,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
   }
 
+  function markPopoverMode(lesson, student) {
+    return String(effectiveMark(lesson, student)?.mark || "").includes("/") ? "fraction" : "single";
+  }
+
   function openMarkPopover(lesson, student, anchor) {
     if (!canEditStudent(student)) {
       toast("Это другая подгруппа — доступно только для просмотра");
       return;
     }
     const r = anchor.getBoundingClientRect();
-    state.popover = { type: "mark", lessonId: lesson.uuid, studentId: student.id, ...popoverAnchor(r) };
+    state.popover = {
+      type: "mark",
+      lessonId: lesson.uuid,
+      studentId: student.id,
+      mode: markPopoverMode(lesson, student),
+      ...popoverAnchor(r),
+    };
     renderPopover();
   }
 
@@ -3872,19 +3889,43 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
     const m = effectiveMark(lesson, student);
     const value = m?.mark || "";
-    const type = m?.type || "";
-    const comment = m?.comment || "";
+    const type = p.typeDraft !== undefined ? p.typeDraft : m?.type || "";
+    const comment = p.commentDraft !== undefined ? p.commentDraft : m?.comment || "";
+    const mode = p.mode === "fraction" ? "fraction" : "single";
+    const frac = String(value).split("/");
+    const fracA = NUMERIC.includes(frac[0]) ? frac[0] : "5";
+    const fracB = frac.length > 1 && NUMERIC.includes(frac[1]) ? frac[1] : "4";
     const { x, y } = popoverPos(p, Math.min(318, window.innerWidth - 24), Math.min(372, window.innerHeight - 24));
     popLayer.innerHTML = `
       <div class="pop" style="left:${x}px;top:${y}px" role="dialog">
         <h4>${esc(shortName(student))}</h4>
         <div class="sub">${esc(fmtDate(lesson.start_ts))} · ${lessonNumberLabel(lesson.number)} · ${esc(state.active?.classLabel || "")}</div>
-        <div class="mark-grid">
-          ${NUMERIC.map((n) => `<button class="mk" data-act="pop-mark" data-mark="${n}">${n}</button>`).join("")}
+        <div class="mark-mode" role="group" aria-label="Вид отметки">
+          <button class="${mode === "single" ? "active" : ""}" data-act="pop-mode" data-mode="single">Обычная</button>
+          <button class="${mode === "fraction" ? "active" : ""}" data-act="pop-mode" data-mode="fraction">Дробная</button>
         </div>
-        <div class="mark-grid sym">
-          ${SYMBOLS.map((s) => `<button class="mk sym" data-act="pop-mark" data-mark="${s}">${s}</button>`).join("")}
-        </div>
+        ${mode === "fraction" ? `
+          <div class="row frac-row">
+            <label>Дробная</label>
+            <div class="frac-pick">
+              <select class="select" id="pop-frac-a" title="Первая отметка">
+                ${NUMERIC.map((n) => `<option value="${n}" ${n === fracA ? "selected" : ""}>${n}</option>`).join("")}
+              </select>
+              <span class="frac-slash">/</span>
+              <select class="select" id="pop-frac-b" title="Вторая отметка">
+                ${NUMERIC.map((n) => `<option value="${n}" ${n === fracB ? "selected" : ""}>${n}</option>`).join("")}
+              </select>
+              <button class="btn sm" data-act="pop-mark-frac" title="Поставить дробную отметку">OK</button>
+            </div>
+          </div>
+        ` : `
+          <div class="mark-grid">
+            ${NUMERIC.map((n) => `<button class="mk" data-act="pop-mark" data-mark="${n}">${n}</button>`).join("")}
+          </div>
+          <div class="mark-grid sym">
+            ${SYMBOLS.map((s) => `<button class="mk sym" data-act="pop-mark" data-mark="${s}">${s}</button>`).join("")}
+          </div>
+        `}
         <div class="row">
           <label>Тип</label>
           <select class="select" id="pop-type">
@@ -5666,9 +5707,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "cell":
         onCellClick(el, e);
         break;
+      case "pop-mode": {
+        if (state.popover?.type !== "mark") break;
+        const mode = el.dataset.mode === "fraction" ? "fraction" : "single";
+        if (state.popover.mode === mode) break;
+        state.popover.mode = mode;
+        state.popover.typeDraft = shadow.getElementById("pop-type")?.value;
+        state.popover.commentDraft = shadow.getElementById("pop-comment")?.value;
+        renderPopover();
+        break;
+      }
       case "pop-mark":
         stageFromPopover(el.dataset.mark);
         break;
+      case "pop-mark-frac": {
+        const a = shadow.getElementById("pop-frac-a")?.value;
+        const b = shadow.getElementById("pop-frac-b")?.value;
+        if (a && b) stageFromPopover(`${a}/${b}`);
+        break;
+      }
       case "pop-save":
         savePopover();
         break;
@@ -5974,6 +6031,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       type: "mark",
       lessonId: lesson.uuid,
       studentId: student.id,
+      mode: markPopoverMode(lesson, student),
       ...popoverAnchor(rect),
     };
     renderMain();
@@ -6014,7 +6072,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const existing = lesson.student_marks?.[student.id] || null;
     const type = extra.type !== undefined ? extra.type : existing?.type || null;
     const comment = extra.comment !== undefined ? extra.comment : existing?.comment || "";
-    const hasPayload = !!mark || !!type || !!comment;
+    const nextMark = mark ? String(mark) : "";
+    const nextType = nextMark && SYMBOL_KINDS[nextMark] ? null : type || null;
+    const nextComment = comment || "";
+    const hasPayload = !!nextMark || !!nextType || !!nextComment;
     if (!hasPayload) {
       if (existing) {
         state.changes.set(key, { lesson, student, mark: null, kind: null, type: null, comment: "", existing, delete: true });
@@ -6023,13 +6084,24 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
       return;
     }
+    // Opening a cell and confirming it without edits must not create a draft:
+    // otherwise the save bar appears for unchanged marks.
+    if (existing) {
+      const prevMark = existing.mark == null ? "" : String(existing.mark);
+      const prevType = prevMark && SYMBOL_KINDS[prevMark] ? null : existing.type || null;
+      const prevComment = existing.comment || "";
+      if (prevMark === nextMark && prevType === nextType && prevComment === nextComment) {
+        state.changes.delete(key);
+        return;
+      }
+    }
     state.changes.set(key, {
       lesson,
       student,
-      mark: mark || null,
-      kind: mark ? kindForMark(mark) : null,
-      type: mark && SYMBOL_KINDS[mark] ? null : type || null,
-      comment: comment || "",
+      mark: nextMark || null,
+      kind: nextMark ? kindForMark(nextMark) : null,
+      type: nextType,
+      comment: nextComment,
       existing,
       delete: false,
     });
