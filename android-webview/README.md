@@ -95,7 +95,7 @@ cd android-webview
 
 4. Сохраните keystore и пароли в надёжном месте. Потеря ключа означает, что новую версию придётся устанавливать только после удаления приложения.
 
-Если `keystore.properties` нет, `assembleRelease` соберёт неподписанный APK. Для публикации он не подходит.
+Если `keystore.properties` нет, `assembleRelease` соберёт неподписанный APK (`app-release-unsigned.apk`). Для публикации он не подходит.
 
 ## Если вход открывается в Chrome
 
