@@ -65,6 +65,8 @@
     TRANSLATION: "Перевод",
   };
 
+  // Сайт использует один kind для пары символов: PASS для «зач./незач.»,
+  // MASTERED для «осв./не осв.». Что именно стоит — определяется полем mark.
   const SYMBOL_KINDS = {
     "н": "ABSENT",
     "зач.": "PASS",
@@ -143,12 +145,7 @@
 
   function lessonNumberLabel(n) {
     if (!n) return "—";
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    let suffix = "ый";
-    if (mod10 === 2 && mod100 !== 12) suffix = "ой";
-    if (mod10 === 3 && mod100 !== 13) suffix = "ий";
-    return `${n}-${suffix}`;
+    return `${n}-й`;
   }
 
   function kindForMark(mark) {
@@ -161,6 +158,7 @@
   function toneForMark(mark) {
     if (!mark) return "empty";
     if (mark === "н" || mark === "н/а") return "abs";
+    if (mark === "незач." || mark === "не осв.") return "neg";
     if (SYMBOL_KINDS[mark]) return "symbol";
     const n = parseFloat(mark);
     if (Number.isNaN(n)) return "symbol";
@@ -175,10 +173,13 @@
     let count = 0;
     for (const m of marks) {
       if (!m || !m.mark) continue;
-      if (m.kind === "DOUBLE") {
-        const [a, b] = m.mark.split("/");
-        sum += Number(a) + Number(b);
-        count += 2;
+      const parts = String(m.mark).split("/");
+      if (m.kind === "DOUBLE" || parts.length === 2) {
+        const values = parts.map(Number);
+        if (values.length === 2 && values.every(Number.isFinite) && parts.every((part) => part.trim() !== "")) {
+          sum += values[0] + values[1];
+          count += 2;
+        }
       } else if (NUMERIC.includes(m.mark)) {
         sum += Number(m.mark);
         count += 1;
@@ -199,6 +200,26 @@
     state.settings = { ...state.settings, ...patch };
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    } catch {}
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        Promise.resolve(chrome.storage.local.set({ [SETTINGS_KEY]: state.settings })).catch(() => {});
+      }
+    } catch {}
+  }
+
+  async function hydrateSettings() {
+    try {
+      if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+      const data = await chrome.storage.local.get(SETTINGS_KEY);
+      const stored = data?.[SETTINGS_KEY];
+      if (stored && typeof stored === "object") {
+        state.settings = { ...state.settings, ...stored };
+      } else {
+        await chrome.storage.local.set({ [SETTINGS_KEY]: state.settings });
+      }
+      applyTheme();
+      setUiScaleVars(shadow?.querySelector(".app"));
     } catch {}
   }
 
@@ -226,12 +247,23 @@
     if (persist) writeSettings({ uiScale: z });
   }
 
+  function tokenExpiresAt(value) {
+    try {
+      const payload = JSON.parse(atob(String(value).split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      return payload?.exp ? payload.exp * 1000 : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   function readSession() {
     try {
       const raw = localStorage.getItem("e-school-auth-staff");
       if (!raw) return null;
       const data = JSON.parse(raw);
-      if (!data || !data.authToken || !data.person) return null;
+      if (!data || !data.authToken) return null;
+      const expiresAt = tokenExpiresAt(data.authToken);
+      if (expiresAt && expiresAt <= Date.now()) return null;
       return data;
     } catch {
       return null;
@@ -277,9 +309,38 @@
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(opts.body);
     }
-    const res = await fetch(API + path, { method, headers, body, cache: "no-store" });
+    const timeoutMs = opts.timeoutMs || 15000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(API + path, { method, headers, body, cache: "no-store", signal: controller.signal });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        const timeoutError = new Error(`Сервер не ответил за ${Math.round(timeoutMs / 1000)} секунд`);
+        timeoutError.code = "TIMEOUT";
+        throw timeoutError;
+      }
+      if (method === "GET" && !opts._retried) {
+        return api(path, { ...opts, _retried: true });
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
     if (res.status === 401 || res.status === 403) {
-      if (res.status === 401) throw new AuthError();
+      if (res.status === 401) {
+        // Do not let a stale draft be saved automatically after re-login.
+        state.authError = true;
+        state.authTokenFailed = t;
+        state.changes.clear();
+        state.lessonChanges.clear();
+        state.finalChanges.clear();
+        state.sel.clear();
+        state.anchor = null;
+        state.focus = null;
+        throw new AuthError();
+      }
     }
     const text = await res.text();
     if (!res.ok) {
@@ -476,6 +537,7 @@
     loading: true,
     error: null,
     authError: false,
+    authTokenFailed: null,
     view: "dashboard",
     settings: readSettings(),
     me: null,
@@ -904,6 +966,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .chip.good { background: var(--mark-good-bg); color: var(--mark-good-fg); }
 .chip.mid { background: var(--mark-mid-bg); color: var(--mark-mid-fg); }
 .chip.low { background: var(--mark-low-bg); color: var(--mark-low-fg); }
+.chip.neg { background: var(--danger-soft); color: var(--danger); font-size: 10.5px; }
 .chip.symbol { background: var(--mark-symbol-bg); color: var(--mark-symbol-fg); font-size: 10.5px; }
 .chip.abs { background: var(--mark-abs-bg); color: var(--mark-abs-fg); }
 .cell .plus { color: var(--muted); opacity: 0; transition: opacity .1s; font-size: 16px; font-weight: 500; }
@@ -1703,6 +1766,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       return;
     }
     state.authError = false;
+    await hydrateSettings();
     await loadMeta();
   }
 
@@ -1719,6 +1783,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         api("/education/planning/time_activities"),
       ]);
       state.me = me;
+      state.authTokenFailed = null;
       state.serverRoles = Array.isArray(me.roles) ? me.roles : [];
       await loadRoleStore();
       state.roles = effectiveLocalRoles();
@@ -1737,11 +1802,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             .map((q, i) => ({ id: q.title, label: QUARTERS[i]?.label || `${i + 1} четверть`, start: q.start_date, end: q.end_date, uuid: q.uuid }))
         : QUARTERS;
       const now = Date.now();
-      state.quarter =
+      const currentQuarter =
         state.quarters.find((q) => now >= q.start && now <= q.end)?.id ||
         [...state.quarters].reverse().find((q) => now >= q.start)?.id ||
         state.quarters[0]?.id ||
         "FIRST_QUARTER";
+      // Keep the quarter the teacher selected across refresh/reload.
+      state.quarter = state.quarter && state.quarters.some((q) => q.id === state.quarter)
+        ? state.quarter
+        : currentQuarter;
 
       const q = encodeURIComponent(
         JSON.stringify({
@@ -2070,10 +2139,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.loginPoll) return;
     state.loginPoll = setInterval(() => {
       if (!state.open) return;
-      if (token()) {
+      const current = token();
+      if (current && current !== state.authTokenFailed) {
         clearInterval(state.loginPoll);
         state.loginPoll = null;
         state.authError = false;
+        state.authTokenFailed = null;
         state.booted = false;
         state.loading = true;
         loadMeta(true);
