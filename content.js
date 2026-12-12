@@ -21,6 +21,18 @@
   const AUDIT_KEY = "esplus.audit";
   const ROLES_KEY = "esplus.localRoles.v1";
   const SUBGROUPS_KEY = "esplus.localSubgroups.v1";
+  const UPDATE_KEY = "esplus.update.v1";
+  const UPDATE_REPO = "morkxdddd/e-schools-by-fix";
+  const UPDATE_INTERVAL = 24 * 60 * 60 * 1000;
+  const UPDATE_TIMEOUT = 8000;
+  const APP_VERSION = (() => {
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.getManifest) {
+        return chrome.runtime.getManifest().version || "0.0.0";
+      }
+    } catch {}
+    return "1.15.0";
+  })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
   const DEFAULT_ROLE_PASSWORD = {
@@ -540,6 +552,9 @@
     authTokenFailed: null,
     view: "dashboard",
     settingsTab: "main",
+    update: null,
+    updateChecking: false,
+    updateError: null,
     settings: readSettings(),
     me: null,
     school: null,
@@ -855,6 +870,29 @@ button { cursor: pointer; }
 .page-head p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
 .page-head .grow { flex: 1; }
 .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Обновления */
+.update-banner {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
+  padding: 9px 12px; border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--line));
+  background: var(--primary-soft);
+}
+.update-banner .grow { flex: 1; min-width: 0; font-size: 12.5px; }
+.update-banner .grow span { color: var(--muted); }
+.update-banner .update-ic {
+  width: 30px; height: 30px; border-radius: 9px; flex: none;
+  display: grid; place-items: center; background: var(--surface); color: var(--primary-text);
+}
+.update-btn { position: relative; color: var(--primary); }
+.update-btn::after {
+  content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--surface);
+}
+@media (max-width: 640px) {
+  .update-banner { flex-wrap: wrap; }
+  .update-banner .grow { flex-basis: calc(100% - 44px); }
+}
 
 /* Buttons */
 .btn {
@@ -1620,6 +1658,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
       ${state.mobile ? "" : `<button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>`}
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
+      ${updateAvailable() ? `<button class="icon-btn update-btn" data-act="update" title="Доступна версия ${esc(state.update.latest)} — открыть настройки">${ic("download", 17)}</button>` : ""}
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
       ${me ? `<div class="user"><div class="avatar">${esc(initials)}</div><div class="meta"><b>${esc(me.full_name)}</b><span>${esc(me.position || "учитель")}</span></div></div>` : ""}
       <button class="icon-btn" data-act="close" title="Закрыть (Esc)">${ic("close", 18)}</button>
@@ -1712,7 +1751,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         content = renderDashboardView();
     }
     const scroll = captureScroll(main);
-    main.innerHTML = content;
+    main.innerHTML = renderUpdateBanner() + content;
     restoreScroll(scroll);
   }
 
@@ -4236,10 +4275,187 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </div>`;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Проверка обновлений                                                */
+  /* ------------------------------------------------------------------ */
+
+  function versionParts(value) {
+    return String(value || "")
+      .replace(/^v/i, "")
+      .split(/[.\-+]/)
+      .map((part) => parseInt(part, 10))
+      .map((part) => (Number.isFinite(part) ? part : 0));
+  }
+
+  function isNewerVersion(latest, current) {
+    const a = versionParts(latest);
+    const b = versionParts(current);
+    const len = Math.max(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const x = a[i] || 0;
+      const y = b[i] || 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+
+  function updateAvailable() {
+    return !!(state.update?.latest && isNewerVersion(state.update.latest, APP_VERSION));
+  }
+
+  function safeReleaseUrl(value) {
+    try {
+      const url = new URL(String(value || ""));
+      return url.protocol === "https:" ? url.href : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function settingsInputActive() {
+    const active = shadow?.activeElement;
+    return !!(active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+  }
+
+  async function readUpdateCache() {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return null;
+    try {
+      const data = await chrome.storage.local.get(UPDATE_KEY);
+      const cache = data?.[UPDATE_KEY];
+      return cache && typeof cache === "object" ? cache : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function writeUpdateCache(cache) {
+    if (typeof chrome === "undefined" || !chrome.storage?.local) return;
+    try {
+      await chrome.storage.local.set({ [UPDATE_KEY]: cache });
+    } catch {}
+  }
+
+  function renderUpdateBanner() {
+    const u = state.update;
+    if (!u || !isNewerVersion(u.latest, APP_VERSION)) return "";
+    if (u.dismissedVersion && u.dismissedVersion === u.latest) return "";
+    // Не сдвигаем таблицу журнала и план: там остаётся только значок в шапке.
+    if (state.view === "settings" || state.view === "journal" || state.view === "plan") return "";
+    const href = safeReleaseUrl(u.zipUrl) || safeReleaseUrl(u.url) || `https://github.com/${UPDATE_REPO}/releases/latest`;
+    return `<div class="update-banner" role="status">
+      <span class="update-ic">${ic("download", 16)}</span>
+      <div class="grow"><b>Доступна версия ${esc(u.latest)}</b><span> · у вас ${esc(APP_VERSION)}</span></div>
+      <a class="btn sm primary" href="${esc(href)}" target="_blank" rel="noopener">${ic("download", 14)} Скачать</a>
+      <button class="icon-btn" data-act="dismiss-update" title="Скрыть баннер до следующей версии">${ic("close", 15)}</button>
+    </div>`;
+  }
+
+  async function dismissUpdate() {
+    if (!state.update) return;
+    state.update = { ...state.update, dismissedVersion: state.update.latest };
+    await writeUpdateCache(state.update);
+    renderMain();
+  }
+
+  async function checkForUpdates(force = false) {
+    if (MOBILE_SHELL || state.updateChecking) return;
+    const cached = await readUpdateCache();
+    if (cached) state.update = cached;
+    const fresh = cached?.checkedAt && Date.now() - cached.checkedAt < UPDATE_INTERVAL;
+    if (!force && fresh) {
+      state.updateError = null;
+      if (state.open) {
+        renderTopbar();
+        const typing = state.view === "settings" && settingsInputActive();
+        if (state.view !== "journal" && state.view !== "plan" && !typing) renderMain();
+      }
+      return;
+    }
+
+    state.updateChecking = true;
+    state.updateError = null;
+    if (state.open && state.view === "settings" && force) renderMain();
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), UPDATE_TIMEOUT);
+      let res;
+      try {
+        res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+          headers: { Accept: "application/vnd.github+json" },
+          signal: controller.signal,
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res.ok) throw new Error(`GitHub ответил ${res.status}`);
+      const data = await res.json();
+      const latest = String(data.tag_name || "").replace(/^v/i, "").trim();
+      if (!latest) throw new Error("не удалось определить версию");
+      const asset = Array.isArray(data.assets) ? data.assets.find((a) => /\.zip$/i.test(a.name || "")) : null;
+      const next = {
+        checkedAt: Date.now(),
+        latest,
+        url: data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
+        zipUrl: asset?.browser_download_url || "",
+        name: String(data.name || "").trim(),
+        dismissedVersion: cached?.latest === latest ? cached.dismissedVersion || "" : "",
+      };
+      state.update = next;
+      await writeUpdateCache(next);
+      if (state.open && isNewerVersion(latest, APP_VERSION)) {
+        toast(`Доступна версия ${latest}. Скачать можно в настройках.`, "ok");
+      }
+    } catch (e) {
+      state.updateError = e?.name === "AbortError" ? "превышено время ожидания" : e?.message || "ошибка сети";
+    } finally {
+      state.updateChecking = false;
+      if (state.open) {
+        renderTopbar();
+        const typing = state.view === "settings" && settingsInputActive();
+        if (state.view !== "journal" && state.view !== "plan" && !typing) renderMain();
+      }
+    }
+  }
+
+  async function initUpdateCheck() {
+    if (MOBILE_SHELL) return;
+    const cached = await readUpdateCache();
+    if (cached) state.update = cached;
+    setTimeout(() => checkForUpdates(false), 1800);
+  }
+
   function renderSettingsView() {
     const me = state.me;
     const exp = tokenExpiry();
     const tab = state.settingsTab === "admin" ? "admin" : "main";
+    const upd = state.update;
+    const updNewer = updateAvailable();
+    const updChecked = upd?.checkedAt
+      ? new Date(upd.checkedAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+      : "";
+    const updStatus = state.updateChecking
+      ? "Проверяем GitHub…"
+      : state.updateError
+        ? `Не удалось проверить: ${state.updateError}`
+        : updNewer
+          ? "Скачайте ZIP и обновите расширение вручную."
+          : updChecked
+            ? `Обновлений нет · проверено ${updChecked}`
+            : "Проверка ещё не выполнялась";
+    const updDownload = safeReleaseUrl(upd?.zipUrl) || safeReleaseUrl(upd?.url) || `https://github.com/${UPDATE_REPO}/releases/latest`;
+    const updTone = state.updateChecking ? "" : updNewer || state.updateError ? "warn" : updChecked ? "ok" : "";
+    const updPill = state.updateChecking
+      ? "проверяем"
+      : updNewer
+        ? "есть обновление"
+        : state.updateError
+          ? "ошибка"
+          : updChecked
+            ? "актуально"
+            : "не проверено";
     return `
       <div class="page-head">
         <div class="grow"><h2>Настройки</h2><p>Внешний вид, безопасность и журнал действий</p></div>
@@ -4293,6 +4509,20 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             </div>
           </div>` : ""}
         </div>
+
+        ${MOBILE_SHELL ? "" : `<div class="panel" id="updates-panel">
+          <h3>Обновления</h3>
+          <p class="sub">Установлена версия ${esc(APP_VERSION)}. Проверка выполняется не чаще раза в сутки.</p>
+          <div class="switch">
+            <div class="txt"><b>${updNewer ? `Доступна версия ${esc(upd.latest)}` : "Версия расширения"}</b><span>${esc(updStatus)}</span></div>
+            <span class="pill ${updTone}">${updPill}</span>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+            <button class="btn" data-act="check-updates" ${state.updateChecking ? "disabled" : ""}>${ic("refresh", 14)} ${state.updateChecking ? "Проверяем…" : "Проверить обновления"}</button>
+            ${updNewer && upd ? `<a class="btn primary" href="${esc(updDownload)}" target="_blank" rel="noopener">${ic("download", 14)} Скачать ${esc(upd.latest)}</a>` : ""}
+            <a class="btn" href="https://github.com/${UPDATE_REPO}/releases" target="_blank" rel="noopener">${ic("file", 14)} Все релизы</a>
+          </div>
+        </div>`}
 
         <div class="panel" style="grid-column:1/-1">
           <h3>Журнал действий</h3>
@@ -4501,6 +4731,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "settings":
         setNav(false);
         setView("settings");
+        break;
+      case "update":
+        state.settingsTab = "main";
+        setView("settings");
+        setTimeout(() => shadow.getElementById("updates-panel")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
+        break;
+      case "check-updates":
+        checkForUpdates(true);
+        break;
+      case "dismiss-update":
+        dismissUpdate();
         break;
       case "settings-tab":
         state.settingsTab = el.dataset.tab === "admin" ? "admin" : "main";
@@ -5614,6 +5855,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     await loadAudit();
     mount();
     hookEvents();
+    initUpdateCheck();
     const fab = shadow.querySelector("#fab");
     if (fab) fab.classList.toggle("live", !!token());
   }
