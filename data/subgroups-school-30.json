@@ -1,0 +1,211 @@
+{
+  "format": "es-plus.subgroups",
+  "version": 1,
+  "exportedAt": "2026-12-12T09:24:42.155Z",
+  "subgroups": {
+    "398a19a9-c3e6-4555-b64e-9f5820d1ba0a:4968bf9b-ae83-42c9-8bed-460862be229d:SUBJECT": {
+      "groups": [
+        {
+          "name": "",
+          "studentIds": [
+            "e7dc6c78-5aac-481a-98f9-ef807e40dda2",
+            "348dd703-bb01-48d4-98a7-1aa26a7353f0",
+            "cba4c5d5-9071-4e6f-92a4-13d96d736a6b",
+            "e935dad9-15da-408e-a09d-7c673a598559",
+            "7c2213fb-9538-4f1e-8b03-0f62c715ae63",
+            "5717463a-d9e1-4db8-864a-b6948c761ff5",
+            "fd43aa2c-f5c4-4daf-b46f-1982b7161bec",
+            "7ea2c58c-e903-42c1-a5ab-e6a4972b3450",
+            "66509b8e-316d-4089-9b30-6b47def830da",
+            "f0d5923e-6997-4ddc-9686-8d9fed741dfc",
+            "bae92ce2-aa60-4539-b82c-ef1babecc2d9",
+            "213fba7d-cae1-4d8b-a777-178a451f88c0",
+            "ddba7cf2-b4ab-4a2e-b679-6ebf40c3f066",
+            "9758945d-8c39-4f88-9b5b-c8926804a00a"
+          ],
+          "teacherId": "8dbb0a2c-d034-4e99-bb11-ac080f1ee4b5",
+          "teacherName": "Русак Татьяна Александровна",
+          "uuid": "c45c9744-05d2-4978-9f8e-9e1f2abf98af"
+        },
+        {
+          "name": "",
+          "studentIds": [
+            "ff514071-3581-4d92-852e-e0a090a488eb",
+            "ebc0fd6d-ed43-4fb1-afd3-9076ef1d159e",
+            "96f9c110-be5c-4b88-aec2-520fbde14d4e",
+            "cc619504-60f1-4498-8a17-b324a5df100a",
+            "e597c307-07c2-4634-bf85-dd3a531c034c",
+            "e008cda4-bf14-4da6-96c4-d518912b1692",
+            "b85ddb46-3128-41e5-9051-3d3f333e3bbf",
+            "19fd8556-4b61-4554-98e1-a86e3fb94387",
+            "18730071-86fb-4aef-b8d3-e3f9ddd5746b",
+            "082ce393-a720-4568-ad3e-5464b61dd171",
+            "e21ab0af-316f-4faf-978e-d36976778af8",
+            "be5f2ddc-1c57-4eff-b620-5449e11dc077",
+            "cdea5dad-b9e3-434a-af29-dfc8f8a406db",
+            "39adee5b-5cae-4a4f-8dc1-c019530bc254",
+            "473fc164-32fd-4240-8004-73e19c52dbac",
+            "ca63442a-c708-4bf5-9147-f2775e6f2fda"
+          ],
+          "teacherId": "a2cdf909-7367-4778-a646-6d01f0cdb637",
+          "teacherName": "Дворяченко Ирина Анатольевна",
+          "uuid": "e057b2f1-555a-4016-9ab2-2447f4ccdb7f"
+        }
+      ],
+      "savedAt": 1797066313099
+    },
+    "398a19a9-c3e6-4555-b64e-9f5820d1ba0a:4d32d03a-b7b2-40aa-9954-5f8a40effdc0:SUBJECT": {
+      "groups": [
+        {
+          "name": "",
+          "studentIds": [
+            "ff514071-3581-4d92-852e-e0a090a488eb",
+            "348dd703-bb01-48d4-98a7-1aa26a7353f0",
+            "ebc0fd6d-ed43-4fb1-afd3-9076ef1d159e",
+            "96f9c110-be5c-4b88-aec2-520fbde14d4e",
+            "cc619504-60f1-4498-8a17-b324a5df100a",
+            "e935dad9-15da-408e-a09d-7c673a598559",
+            "e597c307-07c2-4634-bf85-dd3a531c034c",
+            "7c2213fb-9538-4f1e-8b03-0f62c715ae63",
+            "5717463a-d9e1-4db8-864a-b6948c761ff5",
+            "b85ddb46-3128-41e5-9051-3d3f333e3bbf",
+            "fd43aa2c-f5c4-4daf-b46f-1982b7161bec",
+            "082ce393-a720-4568-ad3e-5464b61dd171",
+            "bae92ce2-aa60-4539-b82c-ef1babecc2d9",
+            "473fc164-32fd-4240-8004-73e19c52dbac",
+            "ca63442a-c708-4bf5-9147-f2775e6f2fda",
+            "9758945d-8c39-4f88-9b5b-c8926804a00a"
+          ],
+          "teacherId": "410fcea6-be52-4856-bb71-6880ada15137",
+          "teacherName": "Каменко Дмитрий Александрович",
+          "uuid": "bdebf2dc-7996-4913-a037-feb91d6ac869"
+        },
+        {
+          "name": "",
+          "studentIds": [
+            "e7dc6c78-5aac-481a-98f9-ef807e40dda2",
+            "cba4c5d5-9071-4e6f-92a4-13d96d736a6b",
+            "e008cda4-bf14-4da6-96c4-d518912b1692",
+            "7ea2c58c-e903-42c1-a5ab-e6a4972b3450",
+            "66509b8e-316d-4089-9b30-6b47def830da",
+            "19fd8556-4b61-4554-98e1-a86e3fb94387",
+            "18730071-86fb-4aef-b8d3-e3f9ddd5746b",
+            "f0d5923e-6997-4ddc-9686-8d9fed741dfc",
+            "e21ab0af-316f-4faf-978e-d36976778af8",
+            "be5f2ddc-1c57-4eff-b620-5449e11dc077",
+            "cdea5dad-b9e3-434a-af29-dfc8f8a406db",
+            "39adee5b-5cae-4a4f-8dc1-c019530bc254",
+            "213fba7d-cae1-4d8b-a777-178a451f88c0",
+            "ddba7cf2-b4ab-4a2e-b679-6ebf40c3f066"
+          ],
+          "teacherId": "f6fc2d70-48b5-4eac-905a-073dc7c09aee",
+          "teacherName": "Конопацкая Елена Петровна",
+          "uuid": "d0f81ca7-f9b3-4fc4-9e61-da39e9f76340"
+        }
+      ],
+      "savedAt": 1797067000086
+    },
+    "398a19a9-c3e6-4555-b64e-9f5820d1ba0a:9ac82482-16fb-40ac-9e4b-65bd59ece43e:SUBJECT": {
+      "groups": [
+        {
+          "name": "",
+          "studentIds": [
+            "ff514071-3581-4d92-852e-e0a090a488eb",
+            "e7dc6c78-5aac-481a-98f9-ef807e40dda2",
+            "cc619504-60f1-4498-8a17-b324a5df100a",
+            "e935dad9-15da-408e-a09d-7c673a598559",
+            "5717463a-d9e1-4db8-864a-b6948c761ff5",
+            "fd43aa2c-f5c4-4daf-b46f-1982b7161bec",
+            "19fd8556-4b61-4554-98e1-a86e3fb94387",
+            "f0d5923e-6997-4ddc-9686-8d9fed741dfc",
+            "082ce393-a720-4568-ad3e-5464b61dd171",
+            "bae92ce2-aa60-4539-b82c-ef1babecc2d9",
+            "be5f2ddc-1c57-4eff-b620-5449e11dc077",
+            "213fba7d-cae1-4d8b-a777-178a451f88c0",
+            "473fc164-32fd-4240-8004-73e19c52dbac",
+            "9758945d-8c39-4f88-9b5b-c8926804a00a"
+          ],
+          "teacherId": "b24d0e5e-9f61-4b62-9666-7e3eba164ca3",
+          "teacherName": "Варсоба Сергей Олегович",
+          "uuid": "43a37f34-4589-4928-bc9b-5a95ce157b2c"
+        },
+        {
+          "name": "",
+          "studentIds": [
+            "348dd703-bb01-48d4-98a7-1aa26a7353f0",
+            "cba4c5d5-9071-4e6f-92a4-13d96d736a6b",
+            "ebc0fd6d-ed43-4fb1-afd3-9076ef1d159e",
+            "96f9c110-be5c-4b88-aec2-520fbde14d4e",
+            "e597c307-07c2-4634-bf85-dd3a531c034c",
+            "7c2213fb-9538-4f1e-8b03-0f62c715ae63",
+            "e008cda4-bf14-4da6-96c4-d518912b1692",
+            "b85ddb46-3128-41e5-9051-3d3f333e3bbf",
+            "7ea2c58c-e903-42c1-a5ab-e6a4972b3450",
+            "66509b8e-316d-4089-9b30-6b47def830da",
+            "18730071-86fb-4aef-b8d3-e3f9ddd5746b",
+            "e21ab0af-316f-4faf-978e-d36976778af8",
+            "cdea5dad-b9e3-434a-af29-dfc8f8a406db",
+            "39adee5b-5cae-4a4f-8dc1-c019530bc254",
+            "ddba7cf2-b4ab-4a2e-b679-6ebf40c3f066",
+            "ca63442a-c708-4bf5-9147-f2775e6f2fda"
+          ],
+          "teacherId": "71165953-6bd9-4b97-95f1-c2a07e14aa36",
+          "teacherName": "Грачёва Татьяна Сергеевна",
+          "uuid": "acf85e7f-c6fa-4975-bc59-695788818d9f"
+        }
+      ],
+      "savedAt": 1797067479946
+    },
+    "398a19a9-c3e6-4555-b64e-9f5820d1ba0a:bf39ac28-b604-4acf-9a61-adb80e1bd5fe:SUBJECT": {
+      "groups": [
+        {
+          "name": "",
+          "studentIds": [
+            "ff514071-3581-4d92-852e-e0a090a488eb",
+            "e7dc6c78-5aac-481a-98f9-ef807e40dda2",
+            "cc619504-60f1-4498-8a17-b324a5df100a",
+            "e935dad9-15da-408e-a09d-7c673a598559",
+            "5717463a-d9e1-4db8-864a-b6948c761ff5",
+            "fd43aa2c-f5c4-4daf-b46f-1982b7161bec",
+            "19fd8556-4b61-4554-98e1-a86e3fb94387",
+            "f0d5923e-6997-4ddc-9686-8d9fed741dfc",
+            "082ce393-a720-4568-ad3e-5464b61dd171",
+            "bae92ce2-aa60-4539-b82c-ef1babecc2d9",
+            "be5f2ddc-1c57-4eff-b620-5449e11dc077",
+            "213fba7d-cae1-4d8b-a777-178a451f88c0",
+            "473fc164-32fd-4240-8004-73e19c52dbac",
+            "9758945d-8c39-4f88-9b5b-c8926804a00a"
+          ],
+          "teacherId": "0a05f785-88e2-4559-98f5-0543fb18e40f",
+          "teacherName": "Верёвчик Анастасия Владимировна",
+          "uuid": "5cd9f036-3324-4680-aae9-b4cdab2ffbb7"
+        },
+        {
+          "name": "",
+          "studentIds": [
+            "348dd703-bb01-48d4-98a7-1aa26a7353f0",
+            "cba4c5d5-9071-4e6f-92a4-13d96d736a6b",
+            "ebc0fd6d-ed43-4fb1-afd3-9076ef1d159e",
+            "96f9c110-be5c-4b88-aec2-520fbde14d4e",
+            "e597c307-07c2-4634-bf85-dd3a531c034c",
+            "7c2213fb-9538-4f1e-8b03-0f62c715ae63",
+            "e008cda4-bf14-4da6-96c4-d518912b1692",
+            "b85ddb46-3128-41e5-9051-3d3f333e3bbf",
+            "7ea2c58c-e903-42c1-a5ab-e6a4972b3450",
+            "66509b8e-316d-4089-9b30-6b47def830da",
+            "18730071-86fb-4aef-b8d3-e3f9ddd5746b",
+            "e21ab0af-316f-4faf-978e-d36976778af8",
+            "cdea5dad-b9e3-434a-af29-dfc8f8a406db",
+            "39adee5b-5cae-4a4f-8dc1-c019530bc254",
+            "ddba7cf2-b4ab-4a2e-b679-6ebf40c3f066",
+            "ca63442a-c708-4bf5-9147-f2775e6f2fda"
+          ],
+          "teacherId": "44a7b83d-0f23-4cd3-8227-ffac20579834",
+          "teacherName": "Побяржина Юлия Сергеевна",
+          "uuid": "c1d7970f-cd88-42e6-8c90-694045164488"
+        }
+      ],
+      "savedAt": 1797067352494
+    }
+  }
+}
