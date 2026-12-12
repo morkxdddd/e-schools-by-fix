@@ -87,6 +87,7 @@
     showTopic: true,
     theme: "auto",
     lastAssignment: null,
+    uiScale: 1,
   };
 
   /* ------------------------------------------------------------------ */
@@ -199,6 +200,33 @@
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
     } catch {}
+  }
+
+  function clampUiScale(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 1;
+    return Math.min(2, Math.max(0.8, Math.round(n * 100) / 100));
+  }
+
+  function uiScale() {
+    return clampUiScale(state.settings.uiScale);
+  }
+
+  function setUiScaleVars(app, z = uiScale()) {
+    if (!app) return;
+    app.style.setProperty("--ui-scale", String(z));
+    app.style.setProperty("--ui-w", `${100 / z}%`);
+    app.style.setProperty("--ui-h", `${100 / z}%`);
+    app.style.setProperty("--ui-vh", `${100 / z}vh`);
+  }
+
+  function applyUiScale(value, persist = true) {
+    const z = clampUiScale(value);
+    state.settings.uiScale = z;
+    setUiScaleVars(shadow?.querySelector(".app"), z);
+    const label = shadow?.getElementById("zoom-label");
+    if (label) label.textContent = `${Math.round(z * 100)}% · пинч двумя пальцами`;
+    if (persist) writeSettings({ uiScale: z });
   }
 
   function readSession() {
@@ -605,6 +633,12 @@ button { cursor: pointer; }
 .fab span { font-weight: 800; font-size: 16px; letter-spacing: -.5px; }
 .fab .fab-dot { position: absolute; top: 10px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: #34d399; border: 2px solid #6d5cff; display: none; }
 .fab.live .fab-dot { display: block; }
+.fab.mobile {
+  left: 50%; right: auto; bottom: max(18px, env(safe-area-inset-bottom));
+  width: 62px; height: 62px; border-radius: 20px;
+  transform: translateX(-50%);
+}
+.fab.mobile:hover { transform: translateX(-50%) translateY(-2px) scale(1.03); }
 
 .overlay {
   position: fixed; inset: 0; pointer-events: auto; display: flex; z-index: 1;
@@ -1056,8 +1090,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 /* Android WebView: edge-to-edge app shell, drawer navigation, compact controls. */
 .app.mobile {
   --top-h: 56px;
-  width: 100%; height: 100%; max-height: none; margin: 0;
+  --ui-scale: 1;
+  width: var(--ui-w, 100%);
+  height: var(--ui-h, 100%);
+  max-height: none; margin: 0;
   border: 0; border-radius: 0;
+  transform: scale(var(--ui-scale));
+  transform-origin: top left;
+  animation: none;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--top-h) minmax(0, 1fr);
 }
@@ -1072,10 +1112,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 }
 .app.mobile .brand small { display: none; }
 .app.mobile .topbar .pill, .app.mobile .user { display: none; }
-.app.mobile .icon-btn { width: 32px; height: 32px; }
+.app.mobile .topbar [data-act="theme"] { display: none; }
+.app.mobile .icon-btn { width: 36px; height: 36px; }
+.app.mobile .btn { height: 38px; padding: 0 14px; font-size: 13px; }
+.app.mobile .btn.sm { height: 32px; padding: 0 11px; font-size: 12px; }
+.app.mobile .inp, .app.mobile .select { height: 38px; font-size: 13px; }
+.app.mobile .nav-item { font-size: 14px; padding: 11px 10px; }
 .app.mobile .sidebar {
   grid-row: auto; grid-column: auto; position: fixed;
-  top: var(--top-h); bottom: 0; left: 0; width: min(286px, 86vw);
+  top: var(--top-h); bottom: 0; left: 0; width: min(286px, 86%);
   z-index: 46; transform: translateX(-104%);
   flex-direction: column; align-items: stretch; overflow-y: auto; overflow-x: hidden;
   border-right: 1px solid var(--line); border-bottom: 0; padding: 14px 12px; gap: 4px;
@@ -1086,14 +1131,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .sidebar .nav-label,
 .app.mobile .sidebar .foot,
 .app.mobile .sidebar #class-list { display: block; }
-.app.mobile .nav-item { width: 100%; white-space: normal; padding: 9px 10px; }
+.app.mobile .nav-item { width: 100%; white-space: normal; padding: 11px 10px; }
 .app.mobile .nav-item.active::before { display: block; }
 .app.mobile .nav-backdrop { top: var(--top-h); }
 .app.mobile.nav-open .nav-backdrop { display: block; }
 .app.mobile .main { grid-row: 2; grid-column: 1; padding: 12px 12px 20px; }
 .app.mobile .page-head { gap: 8px; margin-bottom: 12px; }
 .app.mobile .page-head h2 { font-size: 17px; }
-.app.mobile .page-head p { font-size: 11.5px; }
+.app.mobile .page-head p { font-size: 12.5px; }
+.app.mobile .jgrid thead th .d { font-size: 13px; }
+.app.mobile .jgrid thead th .w { font-size: 10.5px; }
+.app.mobile .stud-cell .nm { font-size: 13px; }
+.app.mobile .stat-cell { font-size: 12px; }
 .app.mobile .head-actions {
   width: 100%; gap: 6px; overflow-x: auto; flex-wrap: nowrap;
   padding-bottom: 2px; scrollbar-width: none;
@@ -1103,7 +1152,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .grid-toolbar { gap: 6px; margin-bottom: 8px; }
 .app.mobile .grid-toolbar .inp { width: 100% !important; }
 .app.mobile .legend { display: none; }
-.app.mobile .grid-wrap { max-height: calc(100vh - 250px); border-radius: 12px; }
+.app.mobile .grid-wrap { max-height: calc(var(--ui-vh, 100vh) - 250px); border-radius: 12px; }
 .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
   min-width: 150px; max-width: 150px; padding: 0 8px;
 }
@@ -1114,19 +1163,50 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
 .app.mobile .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app.mobile .settings-grid { grid-template-columns: minmax(0, 1fr); }
+.app.mobile .switch { flex-wrap: wrap; gap: 6px 10px; }
+.app.mobile .switch .txt { flex: 1 1 150px; }
 .app.mobile .hero { padding: 14px; }
 .app.mobile .hero h1 { font-size: 19px; }
 .app.mobile .tbl th, .app.mobile .tbl td { padding: 8px 9px; }
-.app-mobile .modal { width: 100vw; max-height: 100vh; border-radius: 0; padding: 16px; }
-.app-mobile .drawer { width: 100vw; }
-.app-mobile .modal .actions { flex-wrap: wrap; }
+@media (max-width: 700px) {
+  .app-mobile .modal { width: 100vw; max-height: 100vh; border-radius: 0; padding: 16px; }
+  .app-mobile .drawer { width: 100vw; }
+  .app-mobile .modal .actions { flex-wrap: wrap; }
+}
 .app-mobile .toasts { right: 10px; left: 10px; bottom: 76px; }
 .app-mobile .toast { min-width: 0; max-width: none; }
+.app.mobile .card { padding: 12px; }
+.app.mobile .card .cls { font-size: 17px; }
+.app.mobile .card .subj { font-size: 12.5px; min-width: 0; }
+.app.mobile .card .top { flex-wrap: wrap; gap: 4px 8px; }
+.app.mobile .card .top .grow { display: none; }
+.app.mobile .card .top .pill { white-space: nowrap; font-size: 10px; padding: 1px 6px; margin-left: auto; }
+.app.mobile .card .topic { min-height: 0; }
+
+@media (min-width: 700px) {
+  .app.mobile .main { padding: 16px 20px 22px; }
+  .app.mobile .page-head h2 { font-size: 21px; }
+  .app.mobile .head-actions { width: auto; overflow: visible; flex-wrap: wrap; }
+  .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); }
+  .app.mobile .stat-row { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .app.mobile .settings-grid { grid-template-columns: 1fr 1fr; }
+  .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
+    min-width: 190px; max-width: 190px;
+  }
+  .app.mobile .jgrid thead th.lesson { min-width: 50px; }
+  .app.mobile .jgrid td, .app.mobile .cell { height: 44px; }
+  .app.mobile .chip { min-width: 28px; height: 28px; font-size: 12.5px; }
+  .app.mobile .grid-wrap { max-height: calc(var(--ui-vh, 100vh) - 230px); }
+}
 
 /* Journal-only: hide the app chrome and leave the mark grid on screen. */
 .app.journal-only {
   width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
   grid-template-rows: minmax(0, 1fr);
+}
+.app.mobile.journal-only {
+  width: var(--ui-w, 100%);
+  height: var(--ui-h, 100%);
 }
 .overlay.journal-only { padding: 0; }
 .app.journal-only .topbar,
@@ -1137,6 +1217,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.journal-only .main { grid-row: 1; grid-column: 1; padding: 0; overflow: hidden; }
 .app.journal-only .grid-wrap {
   max-height: 100vh !important; height: 100%; border: 0; border-radius: 0;
+}
+.app.mobile.journal-only .grid-wrap {
+  max-height: var(--ui-vh, 100vh) !important;
 }
 .app.journal-only .main:has(.savebar) .grid-wrap { padding-bottom: 120px; }
 .app.journal-only .savebar {
@@ -1156,9 +1239,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app.mobile { --top-h: 46px; }
   .app.mobile .main { padding: 6px 10px 12px; }
   .app.mobile .page-head { margin-bottom: 8px; }
-  .app.mobile .page-head h2 { font-size: 15px; }
+  .app.mobile .page-head h2 { font-size: 17px; }
   .app.mobile .grid-toolbar { margin-bottom: 6px; }
-  .app.mobile .grid-wrap { max-height: calc(100vh - 170px); }
+  .app.mobile .grid-wrap { max-height: calc(var(--ui-vh, 100vh) - 170px); }
   .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
 `;
@@ -1237,6 +1320,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </div>
       </div>
     `;
+    setUiScaleVars(shadow.querySelector(".app"));
     popLayer = null;
     modalLayer = null;
     toastLayer = null;
@@ -1372,6 +1456,37 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.hoverKey = null;
     state.hotCol = null;
     renderLayers();
+  }
+
+  let pinchState = null;
+
+  function touchDistance(touches) {
+    const a = touches[0];
+    const b = touches[1];
+    if (!a || !b) return 0;
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  }
+
+  function onPinchStart(e) {
+    if (!state.mobile || !state.open || e.touches.length !== 2) return;
+    const distance = touchDistance(e.touches);
+    if (distance < 20) return;
+    if (e.cancelable) e.preventDefault();
+    pinchState = { distance, scale: uiScale() };
+  }
+
+  function onPinchMove(e) {
+    if (!pinchState || e.touches.length !== 2) return;
+    const distance = touchDistance(e.touches);
+    if (!distance) return;
+    if (e.cancelable) e.preventDefault();
+    applyUiScale(pinchState.scale * (distance / pinchState.distance), false);
+  }
+
+  function onPinchEnd(e) {
+    if (!pinchState || e.touches.length >= 2) return;
+    pinchState = null;
+    writeSettings({ uiScale: uiScale() });
   }
 
   function setHotColumn(ci) {
@@ -2725,7 +2840,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     });
     const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
     const barCount = (state.changes.size ? 1 : 0) + (state.sel.size ? 1 : 0);
-    const gridStyle = barCount ? `max-height:calc(100vh - ${300 + barCount * 80}px)` : "";
+    const gridBase = state.mobile ? 230 : 300;
+    const gridStep = state.mobile ? 70 : 80;
+    const gridStyle = barCount ? `max-height:calc(var(--ui-vh, 100vh) - ${gridBase + barCount * gridStep}px)` : "";
     const groupCounts = new Map();
     for (const s of students) {
       const g = state.studentGroupMap.get(s.id);
@@ -3702,6 +3819,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               <option value="dark" ${state.settings.theme === "dark" ? "selected" : ""}>Тёмная</option>
             </select>
           </div>
+          ${state.mobile ? `<div class="switch">
+            <div class="txt"><b>Масштаб интерфейса</b><span id="zoom-label">${Math.round(uiScale() * 100)}% · пинч двумя пальцами</span></div>
+            <div style="display:flex;gap:6px;align-items:center">
+              <button class="btn sm" data-act="zoom-out" aria-label="Уменьшить масштаб">−</button>
+              <button class="btn sm" data-act="zoom-reset">100%</button>
+              <button class="btn sm" data-act="zoom-in" aria-label="Увеличить масштаб">+</button>
+            </div>
+          </div>` : ""}
         </div>
 
         <div class="panel" style="grid-column:1/-1">
@@ -3824,6 +3949,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("change", onShellChange);
     shadow.addEventListener("input", onShellInput);
     shadow.addEventListener("keydown", onRolePasswordKey);
+    shadow.addEventListener("touchstart", onPinchStart, { passive: false });
+    shadow.addEventListener("touchmove", onPinchMove, { passive: false });
+    shadow.addEventListener("touchend", onPinchEnd, { passive: true });
+    shadow.addEventListener("touchcancel", onPinchEnd, { passive: true });
     shadow.addEventListener("scroll", () => {
       state.hover = null;
       state.hoverKey = null;
@@ -3879,6 +4008,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
       case "journal-only":
         applyJournalOnly(!state.journalOnly);
+        break;
+      case "zoom-in":
+        applyUiScale(uiScale() + 0.1);
+        break;
+      case "zoom-out":
+        applyUiScale(uiScale() - 0.1);
+        break;
+      case "zoom-reset":
+        applyUiScale(1);
         break;
       case "fullscreen": {
         state.fullscreen = !state.fullscreen;
