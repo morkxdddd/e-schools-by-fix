@@ -46,13 +46,13 @@ app/build/outputs/apk/debug/app-debug.apk
 Готовая debug-сборка лежит рядом с README:
 
 ```text
-android-webview/ESPlus-1.14.0-debug.apk
+android-webview/ESPlus-1.15.0-debug.apk
 ```
 
 SHA-256:
 
 ```text
-0f4904354e29bb3c0851425a12f1c790e86074c07f746160723bb690ee105e3c
+1b51df25dbaf5b8a62f5955b210bfee0869ba5daa225609d9377f203941ac34e
 ```
 
 Если SDK не найден автоматически, создать `android-webview/local.properties`:
@@ -65,7 +65,7 @@ sdk.dir=/путь/к/Android/Sdk
 
 ## Если вход открывается в Chrome
 
-Нужна сборка **1.11.1** или новее (актуальная — 1.14.0): в ней сервер входа
+Нужна сборка **1.11.1** или новее (актуальная — 1.15.0): в ней сервер входа
 `oauth.rios.unibel.by` разрешён внутри WebView. Если установлена старая
 версия, удалите её и поставьте новый APK. После входа не закрывайте
 приложение: сессия сохраняется в WebView, а расширение подхватывает её
