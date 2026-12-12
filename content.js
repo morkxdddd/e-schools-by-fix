@@ -1094,9 +1094,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   width: var(--ui-w, 100%);
   height: var(--ui-h, 100%);
   max-height: none; margin: 0;
+  flex: none; align-self: flex-start;
   border: 0; border-radius: 0;
   transform: scale(var(--ui-scale));
   transform-origin: top left;
+  will-change: transform;
   animation: none;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--top-h) minmax(0, 1fr);
@@ -1409,6 +1411,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else if (state.journalOnly) {
         applyJournalOnly(false);
         e.stopPropagation();
+      } else if (state.sel.size) {
+        state.sel.clear();
+        state.anchor = null;
+        state.focus = null;
+        renderMain();
+        e.stopPropagation();
       } else if (state.navOpen) {
         setNav(false);
         e.stopPropagation();
@@ -1472,7 +1480,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const distance = touchDistance(e.touches);
     if (distance < 20) return;
     if (e.cancelable) e.preventDefault();
-    pinchState = { distance, scale: uiScale() };
+    const scale = uiScale();
+    pinchState = { distance, scale, pending: scale, raf: 0 };
   }
 
   function onPinchMove(e) {
@@ -1480,13 +1489,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const distance = touchDistance(e.touches);
     if (!distance) return;
     if (e.cancelable) e.preventDefault();
-    applyUiScale(pinchState.scale * (distance / pinchState.distance), false);
+    pinchState.pending = pinchState.scale * (distance / pinchState.distance);
+    if (pinchState.raf) return;
+    pinchState.raf = requestAnimationFrame(() => {
+      if (!pinchState) return;
+      pinchState.raf = 0;
+      applyUiScale(pinchState.pending, false);
+    });
   }
 
   function onPinchEnd(e) {
     if (!pinchState || e.touches.length >= 2) return;
+    if (pinchState.raf) cancelAnimationFrame(pinchState.raf);
+    const finalScale = pinchState.pending;
     pinchState = null;
-    writeSettings({ uiScale: uiScale() });
+    applyUiScale(finalScale);
   }
 
   function setHotColumn(ci) {
@@ -2954,7 +2971,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function renderBulkBar() {
-    if (!state.sel.size) return "";
+    // The bottom bulk bar is only useful for a real multi-cell selection and
+    // would otherwise cover the journal while the mark editor is open.
+    if (state.sel.size < 2 || state.popover) return "";
     return `
       <div class="savebar" style="position:sticky;bottom:52px">
         <span class="cnt">Выбрано: ${state.sel.size}</span>
