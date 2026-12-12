@@ -32,6 +32,18 @@ APK появится в:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Готовая debug-сборка лежит рядом с README:
+
+```text
+android-webview/ESPlus-1.11.0-debug.apk
+```
+
+SHA-256:
+
+```text
+405b645274a5636802922fefb09f7b305cf424f1546097d4981997ae7f266f49
+```
+
 Если SDK не найден автоматически, создать `android-webview/local.properties`:
 
 ```properties
