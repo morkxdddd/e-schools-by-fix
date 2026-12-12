@@ -34,25 +34,33 @@
 
 ```bash
 cd android-webview
-./gradlew assembleDebug
+./gradlew assembleDebug    # debug-сборка
+./gradlew assembleRelease  # подписанная release-сборка
 ```
 
-APK появится в:
+APK появятся в:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
+app/build/outputs/apk/release/app-release.apk
 ```
 
-Готовая debug-сборка лежит рядом с README:
+Готовая подписанная release-сборка лежит рядом с README:
 
 ```text
-android-webview/ESPlus-1.15.0-debug.apk
+android-webview/ESPlus-1.15.0.apk
 ```
 
 SHA-256:
 
 ```text
-1b51df25dbaf5b8a62f5955b210bfee0869ba5daa225609d9377f203941ac34e
+26dc3da3456c2badb6502068ab1ea0c8e6f52106ee6b9686e8a09d18948269ff
+```
+
+Сертификат подписи (SHA-256):
+
+```text
+EC:E8:1C:74:F8:CD:6B:3F:60:14:50:A5:51:F6:81:D9:20:24:85:8A:68:BC:98:35:BB:AC:C7:BF:37:9D:84:A5
 ```
 
 Если SDK не найден автоматически, создать `android-webview/local.properties`:
@@ -62,6 +70,32 @@ sdk.dir=/путь/к/Android/Sdk
 ```
 
 Перед сборкой Gradle-задача `syncContentScript` копирует актуальный `../content.js` в assets приложения. Отдельно копировать файл не нужно.
+
+## Подпись release-сборки
+
+Release-APK подписывается ключом, который **не хранится в репозитории**. Без этого ключа нельзя выпустить обновление, которое установится поверх уже установленного приложения.
+
+1. Создайте keystore:
+
+```bash
+mkdir -p ~/.android-keys
+keytool -genkeypair -v \
+  -keystore ~/.android-keys/esplus-release.jks \
+  -alias esplus -keyalg RSA -keysize 4096 -validity 10000
+```
+
+2. Скопируйте `keystore.properties.example` в `android-webview/keystore.properties` и укажите путь к keystore, пароли и alias. Файл `keystore.properties` и ключи исключены из git.
+
+3. Соберите APK:
+
+```bash
+cd android-webview
+./gradlew assembleRelease
+```
+
+4. Сохраните keystore и пароли в надёжном месте. Потеря ключа означает, что новую версию придётся устанавливать только после удаления приложения.
+
+Если `keystore.properties` нет, `assembleRelease` соберёт неподписанный APK. Для публикации он не подходит.
 
 ## Если вход открывается в Chrome
 
@@ -82,7 +116,7 @@ sdk.dir=/путь/к/Android/Sdk
 - Сохранение отметок, плана и итоговых идёт на реальный сервер школы.
 - Обновление `content.js` требует пересборки APK. Автообновления приложения нет.
 - Сайт может ограничивать работу внутри WebView или требовать функции, которых нет в WebView.
-- Debug-сборка не подписана для публикации. Для установки на устройство включить «Установку из неизвестных источников».
+- Release-сборка подписана локальным ключом. Debug- и release-сборки имеют разные подписи, поэтому debug-версию нельзя обновить поверх: её нужно удалить перед установкой release-APK. Для установки включите «Установку из неизвестных источников».
 
 ## Безопасность
 
