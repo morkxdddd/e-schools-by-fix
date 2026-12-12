@@ -73,10 +73,16 @@ public final class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportMultipleWindows(false);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setBuiltInZoomControls(true);
+        // Use the phone-width layout viewport. With a wide viewport the site
+        // renders its desktop layout scaled down, which makes the extension
+        // panel and its floating button tiny.
+        settings.setLoadWithOverviewMode(false);
+        settings.setUseWideViewPort(false);
+        // The extension implements its own pinch-to-zoom for the UI.
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
+        settings.setTextZoom(100);
         settings.setMediaPlaybackRequiresUserGesture(true);
         // Some OAuth pages reject the WebView marker in the user agent.
         String userAgent = settings.getUserAgentString();
