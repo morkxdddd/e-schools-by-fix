@@ -33,7 +33,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.16.0";
+    return "1.16.1";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -601,6 +601,10 @@
     studentsPages: 0,
     studentsRows: [],
     studentsSearch: "",
+    studentsParallel: "",
+    studentsClass: "",
+    studentsStatus: "",
+    studentsSort: "original",
     studentsAll: [],
     studentsAllLoaded: false,
     studentsAllPromise: null,
@@ -2509,42 +2513,146 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return haystack.includes(q);
   }
 
-  function applyStudentsFilter() {
+  function studentParallelValues(s) {
+    const values = new Set();
+    const own = String(s?.parallel ?? "").trim();
+    if (own) values.add(own);
+    for (const c of Array.isArray(s?.classes) ? s.classes : []) {
+      const level = String(c?.level ?? "").trim();
+      if (level) values.add(level);
+    }
+    return values;
+  }
+
+  function studentsFilterActive() {
+    return !!state.studentsSearch.trim() || !!state.studentsParallel || !!state.studentsClass || !!state.studentsStatus;
+  }
+
+  function studentsCustomized() {
+    return studentsFilterActive() || state.studentsSort !== "original";
+  }
+
+  function studentBirthValue(s) {
+    const value = s?.birthdate;
+    if (!value) return 0;
+    if (typeof value === "number") return value;
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function studentClassSortValue(s) {
+    const classes = Array.isArray(s?.classes) ? s.classes : [];
+    const labels = classes
+      .map((c) => String(c.class_number || `${c.level || ""}${c.label || ""}`).trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
+    return labels[0] || "яяя";
+  }
+
+  function sortStudentsList(list, sort) {
+    if (sort === "original") return list;
+    const byName = (a, b) => studentCardName(a).localeCompare(studentCardName(b), "ru");
+    const byClass = (a, b, dir) => {
+      const va = studentClassSortValue(a);
+      const vb = studentClassSortValue(b);
+      const missingA = va === "яяя";
+      const missingB = vb === "яяя";
+      if (missingA && missingB) return byName(a, b);
+      if (missingA) return 1;
+      if (missingB) return -1;
+      return (dir === "desc" ? -1 : 1) * va.localeCompare(vb, "ru", { numeric: true }) || byName(a, b);
+    };
+    const byBirth = (a, b, dir) => {
+      const va = studentBirthValue(a);
+      const vb = studentBirthValue(b);
+      if (!va && !vb) return byName(a, b);
+      if (!va) return 1;
+      if (!vb) return -1;
+      return (dir === "asc" ? va - vb : vb - va) || byName(a, b);
+    };
+    const statusRank = { ACTIVE: 0, MOVED: 1, EXCLUDED: 2, GRADUATED: 3 };
+    return [...list].sort((a, b) => {
+      if (sort === "name-asc") return byName(a, b);
+      if (sort === "name-desc") return byName(b, a);
+      if (sort === "class-asc") return byClass(a, b, "asc");
+      if (sort === "class-desc") return byClass(a, b, "desc");
+      if (sort === "birth-asc") return byBirth(a, b, "asc");
+      if (sort === "birth-desc") return byBirth(a, b, "desc");
+      if (sort === "status") {
+        return (statusRank[a.status] ?? 99) - (statusRank[b.status] ?? 99) || byName(a, b);
+      }
+      return byName(a, b);
+    });
+  }
+
+  function studentsFilteredList() {
     const query = state.studentsSearch.trim();
-    const list = query ? state.studentsAll.filter((s) => studentMatchesQuery(s, query)) : state.studentsAll;
-    const size = state.studentsSize;
-    const pages = Math.max(0, Math.ceil(list.length / size));
+    const list = state.studentsAll.filter((s) => {
+      if (query && !studentMatchesQuery(s, query)) return false;
+      if (state.studentsParallel && !studentParallelValues(s).has(state.studentsParallel)) return false;
+      if (state.studentsClass) {
+        const classes = Array.isArray(s.classes) ? s.classes : [];
+        if (!classes.some((c) => (c.uuid || c.id) === state.studentsClass)) return false;
+      }
+      if (state.studentsStatus && s.status !== state.studentsStatus) return false;
+      return true;
+    });
+    return sortStudentsList(list, state.studentsSort);
+  }
+
+  function applyStudentsFilter() {
+    const list = studentsFilteredList();
+    const all = state.studentsSize === "all";
+    const size = all ? Math.max(1, list.length) : Number(state.studentsSize) || 10;
+    const pages = list.length ? Math.ceil(list.length / size) : 0;
     const page = Math.min(Math.max(0, state.studentsPage), Math.max(0, pages - 1));
     state.studentsPage = page;
     state.studentsTotal = list.length;
     state.studentsPages = pages;
-    state.studentsRows = list.slice(page * size, page * size + size);
+    state.studentsRows = all ? list : list.slice(page * size, page * size + size);
   }
 
   function studentsSummary() {
     const total = state.studentsTotal || 0;
-    if (state.studentsSearch.trim()) {
-      return total ? `Найдено ${total} ${plural(total, "обучающийся", "обучающихся", "обучающихся")}` : "Ничего не найдено";
+    if (state.studentsLoading && !state.studentsRows.length) return "Загружаем…";
+    if (studentsFilterActive()) {
+      if (!total) return "Ничего не найдено";
+      return `Найдено: ${total} из ${state.studentsAll.length}`;
     }
     return total ? `${total} ${plural(total, "обучающийся", "обучающихся", "обучающихся")}` : "Список обучающихся";
   }
 
   function renderStudentsResults() {
     const total = state.studentsTotal || 0;
-    const size = state.studentsSize;
+    const allOnPage = state.studentsSize === "all";
+    const size = allOnPage ? Math.max(1, total) : Number(state.studentsSize) || 10;
     const page = state.studentsPage;
-    const pages = state.studentsPages;
+    const pages = allOnPage ? 0 : state.studentsPages;
     const from = total ? page * size + 1 : 0;
     const to = Math.min(total, (page + 1) * size);
-    const query = state.studentsSearch.trim();
+    const classOptions = (state.allClasses || [])
+      .map((c) => `<option value="${esc(c.id)}" ${c.id === state.studentsClass ? "selected" : ""}>${esc(c.label)}</option>`)
+      .join("");
+    const parallelSet = new Set();
+    for (const c of state.allClasses || []) {
+      const level = String(c.level ?? "").trim();
+      if (level) parallelSet.add(level);
+    }
+    for (const s of state.studentsAll) {
+      for (const p of studentParallelValues(s)) parallelSet.add(p);
+    }
+    const parallelOptions = [...parallelSet]
+      .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b, "ru", { numeric: true }))
+      .map((p) => `<option value="${esc(p)}" ${p === state.studentsParallel ? "selected" : ""}>${esc(p)}-е классы</option>`)
+      .join("");
     let body;
     if (state.studentsLoading && !state.studentsRows.length) {
       body = `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Загружаем учеников…</h3><p class="muted" style="margin:0">Это может занять несколько секунд.</p></div>`;
     } else if (state.studentsError) {
       body = `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Не удалось загрузить список</h3><p class="muted" style="margin:0">${esc(state.studentsError)}</p><div style="margin-top:12px"><button class="btn" data-act="refresh">${ic("refresh", 15)} Повторить</button></div></div>`;
     } else if (!state.studentsRows.length) {
-      body = query
-        ? `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ничего не найдено</h3><p class="muted" style="margin:0">Попробуйте другую фамилию или класс.</p></div>`
+      body = studentsFilterActive()
+        ? `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ничего не найдено</h3><p class="muted" style="margin:0">Измените поиск или фильтры.</p><div style="margin-top:12px"><button class="btn sm" data-act="students-reset">${ic("close", 13)} Сбросить фильтры</button></div></div>`
         : `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ученики не найдены</h3><p class="muted" style="margin:0">В школе нет активных обучающихся или нет прав на просмотр.</p></div>`;
     } else {
       body = `
@@ -2584,10 +2692,38 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </div>`
       : "";
     return `
-      <div class="grid-toolbar" style="margin-bottom:10px">
-        <span class="muted">${total ? `Показаны ${from}–${to} из ${total}` : query ? "Ничего не найдено" : "Данные ещё не загружены"}</span>
+      <div class="grid-toolbar" style="margin-bottom:8px">
+        <span class="muted">${total ? `Показаны ${from}–${to} из ${total}` : studentsFilterActive() ? "Ничего не найдено" : "Данные ещё не загружены"}</span>
         <span class="grow"></span>
         <span class="pill">${ic("users", 13)} Режим завуча</span>
+      </div>
+      <div class="grid-toolbar" style="margin-bottom:10px">
+        <select class="select" data-act="students-parallel" title="Фильтр по параллели" style="width:150px">
+          <option value="">Все параллели</option>
+          ${parallelOptions}
+        </select>
+        <select class="select" data-act="students-class" title="Фильтр по классу" style="width:180px">
+          <option value="">Все классы</option>
+          ${classOptions}
+        </select>
+        <select class="select" data-act="students-status" title="Фильтр по статусу" style="width:165px">
+          <option value="">Все статусы</option>
+          <option value="ACTIVE" ${state.studentsStatus === "ACTIVE" ? "selected" : ""}>Активные</option>
+          <option value="MOVED" ${state.studentsStatus === "MOVED" ? "selected" : ""}>Переведённые</option>
+          <option value="EXCLUDED" ${state.studentsStatus === "EXCLUDED" ? "selected" : ""}>Отчисленные</option>
+          <option value="GRADUATED" ${state.studentsStatus === "GRADUATED" ? "selected" : ""}>Выпускники</option>
+        </select>
+        <select class="select" data-act="students-sort" title="Сортировка учеников" style="width:190px">
+          <option value="original" ${state.studentsSort === "original" ? "selected" : ""}>По порядку</option>
+          <option value="name-asc" ${state.studentsSort === "name-asc" ? "selected" : ""}>ФИО А–Я</option>
+          <option value="name-desc" ${state.studentsSort === "name-desc" ? "selected" : ""}>ФИО Я–А</option>
+          <option value="class-asc" ${state.studentsSort === "class-asc" ? "selected" : ""}>Класс ↑</option>
+          <option value="class-desc" ${state.studentsSort === "class-desc" ? "selected" : ""}>Класс ↓</option>
+          <option value="birth-asc" ${state.studentsSort === "birth-asc" ? "selected" : ""}>Дата рождения ↑</option>
+          <option value="birth-desc" ${state.studentsSort === "birth-desc" ? "selected" : ""}>Дата рождения ↓</option>
+          <option value="status" ${state.studentsSort === "status" ? "selected" : ""}>По статусу</option>
+        </select>
+        ${studentsCustomized() ? `<button class="btn sm" data-act="students-reset" title="Сбросить поиск, фильтры и сортировку">${ic("close", 13)} Сбросить</button>` : ""}
       </div>
       ${body}
       ${pager}
@@ -2618,6 +2754,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <input class="inp" type="search" data-act="students-search" placeholder="Поиск по ФИО или классу…" value="${esc(state.studentsSearch)}" style="width:240px">
           <select class="select" data-act="students-size" title="Учеников на странице">
             ${[10, 20, 50].map((n) => `<option value="${n}" ${n === size ? "selected" : ""}>${n} на странице</option>`).join("")}
+            <option value="all" ${size === "all" ? "selected" : ""}>Все</option>
           </select>
           <button class="btn" data-act="refresh" ${state.studentsLoading ? "disabled" : ""}>${ic("refresh", 15)} Обновить</button>
         </div>
@@ -2671,16 +2808,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.studentsPage = safePage;
     refreshStudentsResults();
     try {
-      if (query || state.studentsAllLoaded) {
+      const needAll = query || studentsFilterActive() || state.studentsSort !== "original" || size === "all";
+      if (needAll || state.studentsAllLoaded) {
         await ensureAllStudents();
         if (req !== state.studentsReqId) return;
         applyStudentsFilter();
       } else {
-        const data = await api(`/institution/schools/${state.school.id}/students/page?q=${encodeURIComponent("{}")}&page=${safePage}&size=${size}`);
+        const pageSize = Number(size) || 10;
+        const data = await api(`/institution/schools/${state.school.id}/students/page?q=${encodeURIComponent("{}")}&page=${safePage}&size=${pageSize}`);
         if (req !== state.studentsReqId) return;
         const content = Array.isArray(data?.content) ? data.content : [];
         state.studentsTotal = Number(data?.total_elements) || 0;
-        state.studentsPages = Number(data?.total_pages) || Math.ceil(state.studentsTotal / size) || 0;
+        state.studentsPages = Number(data?.total_pages) || Math.ceil(state.studentsTotal / pageSize) || 0;
         let byStudent = {};
         if (content.length && state.year?.uuid) {
           byStudent = await api(`/education/planning/schools/${state.school.id}/classes/by_students`, {
@@ -4948,6 +5087,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "students-page":
         loadStudentsPage(Number(el.dataset.page));
         break;
+      case "students-reset":
+        state.studentsSearch = "";
+        state.studentsParallel = "";
+        state.studentsClass = "";
+        state.studentsStatus = "";
+        state.studentsSort = "original";
+        state.studentsPage = 0;
+        state.studentsRows = [];
+        clearTimeout(state.studentsSearchTimer);
+        renderMain();
+        loadStudentsPage(0);
+        break;
       case "open-student":
         openStudentCard(el.dataset.id);
         break;
@@ -5178,7 +5329,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       runRoleTask(() => saveLocalRoles({ classId: el.value, classTeacher: true }));
     }
     if (el.dataset.act === "students-size") {
-      state.studentsSize = Number(el.value) || 10;
+      state.studentsSize = el.value === "all" ? "all" : Number(el.value) || 10;
+      state.studentsPage = 0;
+      if (state.studentsAllLoaded) {
+        applyStudentsFilter();
+        refreshStudentsResults();
+      } else {
+        state.studentsRows = [];
+        loadStudentsPage(0);
+      }
+    }
+    if (el.dataset.act === "students-parallel" || el.dataset.act === "students-class" || el.dataset.act === "students-status" || el.dataset.act === "students-sort") {
+      if (el.dataset.act === "students-parallel") state.studentsParallel = el.value;
+      if (el.dataset.act === "students-class") state.studentsClass = el.value;
+      if (el.dataset.act === "students-status") state.studentsStatus = el.value;
+      if (el.dataset.act === "students-sort") state.studentsSort = el.value;
       state.studentsPage = 0;
       if (state.studentsAllLoaded) {
         applyStudentsFilter();
