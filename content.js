@@ -15,6 +15,7 @@
   /* ------------------------------------------------------------------ */
 
   const API = "/api/v1";
+  const MOBILE_SHELL = typeof window.ESPlusAndroid !== "undefined";
   const STORE = "es-plus.v1";
   const SETTINGS_KEY = "esplus.settings";
   const AUDIT_KEY = "esplus.audit";
@@ -443,6 +444,8 @@
   const state = {
     booted: false,
     open: false,
+    mobile: MOBILE_SHELL,
+    journalOnly: false,
     fullscreen: false,
     navOpen: false,
     loading: true,
@@ -538,6 +541,7 @@
     award: '<circle cx="12" cy="9" r="5"/><path d="M8.5 13.5L7 22l5-2.5L17 22l-1.5-8.5"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1A1.7 1.7 0 004.6 9a1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.2-3.2"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
@@ -613,10 +617,11 @@ button { cursor: pointer; }
 
 .app {
   --radius: 14px;
+  --top-h: 62px;
   margin: auto; width: min(1480px, 100%); height: min(940px, 100%);
   border-radius: 20px; overflow: hidden; display: grid;
   grid-template-columns: 238px minmax(0, 1fr);
-  grid-template-rows: 62px minmax(0, 1fr);
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
   background: var(--bg); color: var(--text);
   box-shadow: 0 30px 80px rgba(8, 10, 24, .38), 0 2px 0 rgba(255,255,255,.06) inset;
   border: 1px solid var(--line);
@@ -630,14 +635,14 @@ button { cursor: pointer; }
 }
 .app.fullscreen .main { grid-column: 1; }
 .app.fullscreen .sidebar {
-  display: flex; position: fixed; top: 62px; bottom: 0; left: 0; width: 268px;
+  display: flex; position: fixed; top: var(--top-h); bottom: 0; left: 0; width: 268px;
   grid-row: auto; grid-column: auto; z-index: 46; transform: translateX(-104%);
   transition: transform .18s cubic-bezier(.2,.8,.3,1);
   box-shadow: 14px 0 40px rgba(8, 10, 24, .18);
 }
 .app.fullscreen.nav-open .sidebar { transform: none; }
 .nav-backdrop {
-  display: none; position: fixed; left: 0; right: 0; top: 62px; bottom: 0;
+  display: none; position: fixed; left: 0; right: 0; top: var(--top-h); bottom: 0;
   z-index: 45; background: rgba(10, 12, 22, .28);
 }
 .app.fullscreen.nav-open .nav-backdrop { display: block; }
@@ -687,6 +692,7 @@ button { cursor: pointer; }
   box-shadow: 0 5px 14px rgba(76, 127, 217, .3);
 }
 .brand .logo svg, .auth .logo svg, .fab .cap-ic { display: block; width: 100%; height: 100%; }
+.menu-ic { display: grid; place-items: center; color: var(--muted); flex: none; }
 .fab .cap-ic { width: 40px; height: 40px; }
 .brand b { font-size: 14px; letter-spacing: -.2px; }
 .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: -1px; }
@@ -1046,6 +1052,115 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .brand b { font-size: 12.5px; }
   .brand .logo { width: 30px; height: 30px; font-size: 11px; }
 }
+
+/* Android WebView: edge-to-edge app shell, drawer navigation, compact controls. */
+.app.mobile {
+  --top-h: 56px;
+  width: 100%; height: 100%; max-height: none; margin: 0;
+  border: 0; border-radius: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--top-h) minmax(0, 1fr);
+}
+.overlay.mobile { padding: 0; background: var(--bg); backdrop-filter: none; }
+.app.mobile .topbar { padding: 0 8px; gap: 6px; }
+.app.mobile .brand { min-width: 0; gap: 7px; }
+.app.mobile .brand .logo { width: 30px; height: 30px; }
+.app.mobile .brand-text { min-width: 0; overflow: hidden; }
+.app.mobile .brand b {
+  display: block; max-width: 148px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 13px;
+}
+.app.mobile .brand small { display: none; }
+.app.mobile .topbar .pill, .app.mobile .user { display: none; }
+.app.mobile .icon-btn { width: 32px; height: 32px; }
+.app.mobile .sidebar {
+  grid-row: auto; grid-column: auto; position: fixed;
+  top: var(--top-h); bottom: 0; left: 0; width: min(286px, 86vw);
+  z-index: 46; transform: translateX(-104%);
+  flex-direction: column; align-items: stretch; overflow-y: auto; overflow-x: hidden;
+  border-right: 1px solid var(--line); border-bottom: 0; padding: 14px 12px; gap: 4px;
+  transition: transform .18s cubic-bezier(.2,.8,.3,1);
+  box-shadow: 14px 0 40px rgba(8, 10, 24, .22);
+}
+.app.mobile.nav-open .sidebar { transform: none; }
+.app.mobile .sidebar .nav-label,
+.app.mobile .sidebar .foot,
+.app.mobile .sidebar #class-list { display: block; }
+.app.mobile .nav-item { width: 100%; white-space: normal; padding: 9px 10px; }
+.app.mobile .nav-item.active::before { display: block; }
+.app.mobile .nav-backdrop { top: var(--top-h); }
+.app.mobile.nav-open .nav-backdrop { display: block; }
+.app.mobile .main { grid-row: 2; grid-column: 1; padding: 12px 12px 20px; }
+.app.mobile .page-head { gap: 8px; margin-bottom: 12px; }
+.app.mobile .page-head h2 { font-size: 17px; }
+.app.mobile .page-head p { font-size: 11.5px; }
+.app.mobile .head-actions {
+  width: 100%; gap: 6px; overflow-x: auto; flex-wrap: nowrap;
+  padding-bottom: 2px; scrollbar-width: none;
+}
+.app.mobile .head-actions::-webkit-scrollbar { display: none; }
+.app.mobile .head-actions .btn, .app.mobile .head-actions .select { flex: none; }
+.app.mobile .grid-toolbar { gap: 6px; margin-bottom: 8px; }
+.app.mobile .grid-toolbar .inp { width: 100% !important; }
+.app.mobile .legend { display: none; }
+.app.mobile .grid-wrap { max-height: calc(100vh - 250px); border-radius: 12px; }
+.app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
+  min-width: 150px; max-width: 150px; padding: 0 8px;
+}
+.app.mobile .jgrid thead th.lesson { min-width: 44px; }
+.app.mobile .jgrid td, .app.mobile .cell { height: 40px; }
+.app.mobile .cell .plus { display: none; }
+.app.mobile .chip { min-width: 26px; height: 26px; font-size: 11.5px; }
+.app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
+.app.mobile .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.app.mobile .settings-grid { grid-template-columns: minmax(0, 1fr); }
+.app.mobile .hero { padding: 14px; }
+.app.mobile .hero h1 { font-size: 19px; }
+.app.mobile .tbl th, .app.mobile .tbl td { padding: 8px 9px; }
+.app-mobile .modal { width: 100vw; max-height: 100vh; border-radius: 0; padding: 16px; }
+.app-mobile .drawer { width: 100vw; }
+.app-mobile .modal .actions { flex-wrap: wrap; }
+.app-mobile .toasts { right: 10px; left: 10px; bottom: 76px; }
+.app-mobile .toast { min-width: 0; max-width: none; }
+
+/* Journal-only: hide the app chrome and leave the mark grid on screen. */
+.app.journal-only {
+  width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.overlay.journal-only { padding: 0; }
+.app.journal-only .topbar,
+.app.journal-only .sidebar,
+.app.journal-only .nav-backdrop,
+.app.journal-only .page-head,
+.app.journal-only .grid-toolbar { display: none; }
+.app.journal-only .main { grid-row: 1; grid-column: 1; padding: 0; overflow: hidden; }
+.app.journal-only .grid-wrap {
+  max-height: 100vh !important; height: 100%; border: 0; border-radius: 0;
+}
+.app.journal-only .main:has(.savebar) .grid-wrap { padding-bottom: 120px; }
+.app.journal-only .savebar {
+  position: fixed !important; left: 8px; right: 8px; margin: 0; z-index: 55;
+}
+.app.journal-only .savebar:last-child { bottom: 8px; }
+.journal-exit {
+  display: none; position: fixed; right: 12px; top: 12px; z-index: 35;
+  align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 999px;
+  background: var(--surface); color: var(--text);
+  box-shadow: var(--shadow-lg); font-size: 12px; font-weight: 650;
+}
+.app.journal-only .journal-exit { display: inline-flex; }
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .app.mobile { --top-h: 46px; }
+  .app.mobile .main { padding: 6px 10px 12px; }
+  .app.mobile .page-head { margin-bottom: 8px; }
+  .app.mobile .page-head h2 { font-size: 15px; }
+  .app.mobile .grid-toolbar { margin-bottom: 6px; }
+  .app.mobile .grid-wrap { max-height: calc(100vh - 170px); }
+  .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}
 `;
 
   /* ------------------------------------------------------------------ */
@@ -1099,7 +1214,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const shell = shadow.getElementById("shell");
     const fab = shadow.getElementById("fab");
     shell.dataset.theme = themeValue();
-    if (fab) fab.style.display = state.open ? "none" : "grid";
+    shell.classList.toggle("app-mobile", state.mobile);
+    if (fab) {
+      fab.style.display = state.open ? "none" : "grid";
+      fab.classList.toggle("mobile", state.mobile);
+    }
     if (!state.open) {
       shell.innerHTML = "";
       document.body.style.overflow = state.prevOverflow || "";
@@ -1108,12 +1227,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     shell.innerHTML = `
-      <div class="overlay${state.fullscreen ? " fullscreen" : ""}" id="overlay">
-        <div class="app${state.fullscreen ? " fullscreen" : ""}" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
+      <div class="overlay${state.fullscreen ? " fullscreen" : ""}${state.mobile ? " mobile" : ""}${state.journalOnly ? " journal-only" : ""}" id="overlay">
+        <div class="app${state.fullscreen ? " fullscreen" : ""}${state.mobile ? " mobile" : ""}${state.journalOnly ? " journal-only" : ""}" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
           <header class="topbar" id="topbar"></header>
           <aside class="sidebar" id="sidebar"></aside>
           <div class="nav-backdrop" data-act="nav-close"></div>
           <main class="main" id="main"></main>
+          <button type="button" class="journal-exit" data-act="journal-only" title="Выйти из режима только журнала">${ic("collapse", 16)} Выйти</button>
         </div>
       </div>
     `;
@@ -1163,6 +1283,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.hoverKey = null;
       state.hotCol = null;
       state.navOpen = false;
+      state.journalOnly = false;
       if (state.loginPoll) {
         clearInterval(state.loginPoll);
         state.loginPoll = null;
@@ -1201,6 +1322,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else if (state.drawer) {
         closeDrawer();
         e.stopPropagation();
+      } else if (state.journalOnly) {
+        applyJournalOnly(false);
+        e.stopPropagation();
       } else if (state.navOpen) {
         setNav(false);
         e.stopPropagation();
@@ -1230,6 +1354,26 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.querySelector(".brand-btn")?.setAttribute("aria-expanded", String(state.navOpen));
   }
 
+  function applyJournalOnly(active) {
+    state.journalOnly = !!active;
+    const app = shadow?.querySelector(".app");
+    const overlay = shadow?.querySelector(".overlay");
+    app?.classList.toggle("journal-only", state.journalOnly);
+    overlay?.classList.toggle("journal-only", state.journalOnly);
+    const toggleBtn = shadow?.querySelector('.page-head [data-act="journal-only"]');
+    if (toggleBtn) {
+      toggleBtn.innerHTML = `${ic(state.journalOnly ? "collapse" : "expand", 15)} ${state.journalOnly ? "Выйти" : "Только журнал"}`;
+    }
+    if (!state.journalOnly) return;
+    setNav(false);
+    state.popover = null;
+    state.drawer = null;
+    state.hover = null;
+    state.hoverKey = null;
+    state.hotCol = null;
+    renderLayers();
+  }
+
   function setHotColumn(ci) {
     if (state.hotCol === ci) return;
     state.hotCol = ci;
@@ -1246,14 +1390,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       ? `${(me.first_name || me.full_name || "?").slice(0, 1)}${(me.second_name || "").slice(0, 1)}`
       : "?";
     const auth = !!token();
+    const drawerBrand = state.fullscreen || state.mobile;
+    const brandTitle = state.mobile ? "ЭШ+" : "Электронная школа+";
     shadow.getElementById("topbar").innerHTML = `
-      ${state.fullscreen
-        ? `<button type="button" class="brand brand-btn" data-act="nav" title="Разделы журнала" aria-expanded="${state.navOpen}"><span class="logo">${capSvg(34)}</span><span class="brand-text"><b>Электронная школа+</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></span></button>`
-        : `<div class="brand"><div class="logo">${capSvg(34)}</div><div><b>Электронная школа+</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></div></div>`}
+      ${drawerBrand
+        ? `<button type="button" class="brand brand-btn" data-act="nav" title="Разделы журнала" aria-expanded="${state.navOpen}">${state.mobile ? `<span class="menu-ic">${ic("menu", 18)}</span>` : ""}<span class="logo">${capSvg(34)}</span><span class="brand-text"><b>${brandTitle}</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></span></button>`
+        : `<div class="brand"><div class="logo">${capSvg(34)}</div><div><b>${brandTitle}</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></div></div>`}
       <div class="spacer"></div>
       ${auth ? `<span class="pill ok">${ic("check", 12)} вход выполнен</span>` : `<span class="pill warn">${ic("alert", 12)} нет сессии</span>`}
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
-      <button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>
+      ${state.mobile ? "" : `<button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>`}
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
       ${me ? `<div class="user"><div class="avatar">${esc(initials)}</div><div class="meta"><b>${esc(me.full_name)}</b><span>${esc(me.position || "учитель")}</span></div></div>` : ""}
@@ -1387,6 +1533,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function setView(view) {
+    if (view !== "journal" && state.journalOnly) applyJournalOnly(false);
     state.view = view;
     if (view !== "student-perf") state.perf = null;
     state.popover = null;
@@ -2597,7 +2744,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="head-actions">
           <select class="select" data-act="quarter">${qOpts}</select>
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
-          <button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>
+          ${state.mobile
+            ? `<button class="btn" data-act="journal-only" title="Оставить только журнал на экране">${ic(state.journalOnly ? "collapse" : "expand", 15)} ${state.journalOnly ? "Выйти" : "Только журнал"}</button>`
+            : `<button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>`}
           <button class="btn" data-act="plan-quick">${ic("calendar", 15)} План</button>
         </div>
       </div>
@@ -3728,6 +3877,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         renderTopbar();
         break;
       }
+      case "journal-only":
+        applyJournalOnly(!state.journalOnly);
+        break;
       case "fullscreen": {
         state.fullscreen = !state.fullscreen;
         if (!state.fullscreen) setNav(false);
