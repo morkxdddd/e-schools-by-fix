@@ -33,7 +33,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.16.1";
+    return "1.16.4";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -612,6 +612,22 @@
     studentsSearchTimer: null,
     studentsLoading: false,
     studentsError: null,
+    teachersPage: 0,
+    teachersSize: 10,
+    teachersTotal: 0,
+    teachersPages: 0,
+    teachersRows: [],
+    teachersSearch: "",
+    teachersSubject: "",
+    teachersClass: "",
+    teachersRole: "",
+    teachersSort: "original",
+    teachersAll: [],
+    teachersBuilt: false,
+    teachersLoading: false,
+    teachersError: null,
+    teachersReqId: 0,
+    teachersSearchTimer: null,
     perf: null,
     cards: {},
     active: null,
@@ -1072,6 +1088,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 }
 .modal h3 { margin: 0 0 4px; font-size: 17px; letter-spacing: -.3px; }
 .modal p.sub { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+.modal.modal-card { width: calc(100vw - 40px); max-height: calc(100vh - 40px); padding: 30px 34px; }
+.modal.modal-card h3 { font-size: 22px; margin-bottom: 6px; }
+.modal.modal-card p.sub { font-size: 14px; margin-bottom: 20px; }
+.modal-card .modal-tabs { margin-bottom: 20px; }
+.modal-card .modal-tabs .btn { height: 36px; padding: 0 16px; font-size: 13.5px; }
+.modal-card .card-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 24px; font-size: 14.5px; line-height: 1.55; }
+.modal-card .card-grid > .muted { color: var(--muted); }
+.modal-card .empty { padding: 28px 10px; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal .field { margin-top: 12px; }
 .modal .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
@@ -1306,6 +1330,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app-mobile .modal { width: 100vw; max-height: 100vh; border-radius: 0; padding: 16px; }
   .app-mobile .drawer { width: 100vw; }
   .app-mobile .modal .actions { flex-wrap: wrap; }
+  .app-mobile .modal-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
 }
 .app-mobile .toasts { right: 10px; left: 10px; bottom: 76px; }
 .app-mobile .toast { min-width: 0; max-width: none; }
@@ -1685,6 +1710,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
       ${state.classTeacher && state.classTeacherClassId ? `<button class="nav-item ${state.view === "my-class" ? "active" : ""}" data-act="my-class">${ic("book", 16)} Мой класс</button>` : ""}
       ${state.headTeacher ? `<button class="nav-item ${state.view === "students" || state.view === "student-perf" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
+      ${state.headTeacher ? `<button class="nav-item ${state.view === "teachers" ? "active" : ""}" data-act="view" data-view="teachers">${ic("users", 16)} Работники</button>` : ""}
       <div class="nav-label">Мои классы</div>
       <div id="class-list">
         ${list.length
@@ -1747,6 +1773,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "students":
         content = renderStudentsView();
+        break;
+      case "teachers":
+        content = renderTeachersView();
         break;
       case "student-perf":
         content = renderStudentPerformanceView();
@@ -1813,6 +1842,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.getElementById("main")?.scrollTo?.({ top: 0 });
     if (view === "students" && state.headTeacher && !state.studentsRows.length && !state.studentsLoading && !state.studentsAllLoaded) {
       loadStudentsPage(0);
+    }
+    if (view === "teachers" && state.headTeacher && !state.teachersBuilt && !state.teachersLoading) {
+      ensureTeachers();
     }
   }
 
@@ -2858,6 +2890,355 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     loadStudentsPage(0);
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Работники                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function teacherNameKey(name) {
+    return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function employeeName(e) {
+    if (!e) return "";
+    if (e.last_name || e.first_name || e.middle_name) {
+      return [e.last_name, e.first_name, e.middle_name].filter(Boolean).join(" ");
+    }
+    const main = e.rios_profile_main?.rios_data;
+    if (main?.last_name || main?.first_name || main?.middle_name) {
+      return [main.last_name, main.first_name, main.middle_name].filter(Boolean).join(" ");
+    }
+    return fullName(e);
+  }
+
+  function teacherLabelsText(values) {
+    const labels = [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
+    if (!labels.length) return "—";
+    if (labels.length <= 2) return labels.join(", ");
+    return `${labels.slice(0, 2).join(", ")} +${labels.length - 2}`;
+  }
+
+  function teacherLabelsTitle(values) {
+    return [...new Set(values)].filter(Boolean).sort((a, b) => a.localeCompare(b, "ru", { numeric: true })).join(", ");
+  }
+
+  function teacherClassIds(rec) {
+    return new Set([...rec.classes.keys(), ...rec.classTeacher.keys()]);
+  }
+
+  function teacherMatchesQuery(rec, query) {
+    if (!query) return true;
+    const haystack = [
+      rec.name,
+      rec.position,
+      ...rec.subjects,
+      ...rec.classes.values(),
+      ...rec.classTeacher.values(),
+    ].join(" ").toLowerCase();
+    return haystack.includes(query);
+  }
+
+  function teachersFilterActive() {
+    return !!state.teachersSearch.trim() || !!state.teachersSubject || !!state.teachersClass || !!state.teachersRole;
+  }
+
+  function teachersCustomized() {
+    return teachersFilterActive() || state.teachersSort !== "original";
+  }
+
+  function sortTeachersList(list, sort) {
+    if (sort === "original") return list;
+    const byName = (a, b) => a.name.localeCompare(b.name, "ru");
+    return [...list].sort((a, b) => {
+      if (sort === "name-asc") return byName(a, b);
+      if (sort === "name-desc") return byName(b, a);
+      if (sort === "subjects-desc") return b.subjects.size - a.subjects.size || byName(a, b);
+      if (sort === "classes-desc") return teacherClassIds(b).size - teacherClassIds(a).size || byName(a, b);
+      if (sort === "load-desc") return b.assignments.length - a.assignments.length || byName(a, b);
+      return byName(a, b);
+    });
+  }
+
+  function teachersFilteredList() {
+    const query = state.teachersSearch.trim().toLowerCase();
+    const list = (state.teachersAll || []).filter((rec) => {
+      if (!teacherMatchesQuery(rec, query)) return false;
+      if (state.teachersSubject && !rec.subjects.has(state.teachersSubject)) return false;
+      if (state.teachersClass && !teacherClassIds(rec).has(state.teachersClass)) return false;
+      if (state.teachersRole === "subject" && !rec.subjects.size) return false;
+      if (state.teachersRole === "class" && !rec.classTeacher.size) return false;
+      return true;
+    });
+    return sortTeachersList(list, state.teachersSort);
+  }
+
+  function applyTeachersFilter() {
+    const list = teachersFilteredList();
+    const all = state.teachersSize === "all";
+    const size = all ? Math.max(1, list.length) : Number(state.teachersSize) || 10;
+    const pages = list.length ? Math.ceil(list.length / size) : 0;
+    const page = Math.min(Math.max(0, state.teachersPage), Math.max(0, pages - 1));
+    state.teachersPage = page;
+    state.teachersTotal = list.length;
+    state.teachersPages = pages;
+    state.teachersRows = all ? list : list.slice(page * size, page * size + size);
+  }
+
+  function teachersSummary() {
+    const total = state.teachersTotal || 0;
+    if (state.teachersLoading && !state.teachersRows.length) return "Загружаем…";
+    if (teachersFilterActive()) {
+      if (!total) return "Ничего не найдено";
+      return `Найдено: ${total} из ${state.teachersAll.length}`;
+    }
+    return total ? `${total} ${plural(total, "работник", "работника", "работников")}` : "Список работников";
+  }
+
+  async function ensureTeachers(force = false) {
+    if (!state.headTeacher) return;
+    if (state.teachersLoading) return;
+    if (state.teachersBuilt && !force) return;
+    const req = ++state.teachersReqId;
+    state.teachersLoading = true;
+    state.teachersError = null;
+    refreshTeachersResults();
+    try {
+      const map = new Map();
+      const record = (id, name) => {
+        const cleanName = String(name || "").trim();
+        const key = id ? `id:${id}` : cleanName ? `name:${teacherNameKey(cleanName)}` : "";
+        if (!key) return null;
+        let rec = map.get(key);
+        if (!rec) {
+          rec = {
+            id: id || "",
+            name: cleanName,
+            position: "",
+            employeeUuid: "",
+            employment: null,
+            termination: null,
+            projectState: "",
+            subjects: new Set(),
+            classes: new Map(),
+            classTeacher: new Map(),
+            assignments: [],
+          };
+          map.set(key, rec);
+        }
+        if (!rec.id && id) rec.id = id;
+        if ((!rec.name || rec.name === "Учитель") && cleanName && cleanName !== "Учитель") rec.name = cleanName;
+        return rec;
+      };
+
+      let employees = [];
+      try {
+        const data = await api(
+          `/institution/schools/${state.school.id}/employees/page?q=${encodeURIComponent("{}")}&page=0&size=500`
+        );
+        employees = Array.isArray(data?.content) ? data.content : [];
+      } catch (e) {
+        if (e instanceof AuthError) throw e;
+      }
+      for (const e of employees) {
+        const rec = record(e.profile_id, employeeName(e));
+        if (!rec) continue;
+        rec.position = e.current_position || rec.position || "";
+        rec.employeeUuid = e.uuid || rec.employeeUuid || "";
+        rec.employment = e.dt_employment || rec.employment || null;
+        rec.termination = e.dt_termination || rec.termination || null;
+        rec.projectState = e.project?.state || rec.projectState || "";
+      }
+
+      for (const t of state.schoolTeachers || []) record(t.id, t.name);
+
+      const seenAssignments = new Set();
+      for (const a of [...(state.allAssignments || []), ...(state.assignments || [])]) {
+        if (!a || (!a.teacherId && !a.teacherName)) continue;
+        const dedupe = a.key || `${a.classId}:${a.subjectUuid}:${a.groupId}`;
+        if (seenAssignments.has(dedupe)) continue;
+        seenAssignments.add(dedupe);
+        const rec = record(a.teacherId, a.teacherName);
+        if (!rec) continue;
+        if (a.subjectName) rec.subjects.add(a.subjectName);
+        if (a.classId) rec.classes.set(a.classId, a.classLabel || a.className || "Класс");
+        rec.assignments.push(a);
+      }
+
+      for (const c of state.allClasses || []) {
+        if (!c.teacherId) continue;
+        const rec = record(c.teacherId, "");
+        if (rec) rec.classTeacher.set(c.id, c.label || "Класс");
+      }
+
+      const needNames = [...map.values()].filter((r) => r.id && (!r.name || r.name === "Учитель"));
+      await mapLimit(needNames, 4, async (rec) => {
+        const classId = [...rec.classTeacher.keys()][0];
+        if (!classId) return;
+        try {
+          const detail = await api(`/education/planning/schools/${state.school.id}/classes/${classId}`);
+          if (detail?.teacher) rec.name = fullName(detail.teacher) || rec.name;
+        } catch (e) {
+          if (e instanceof AuthError) throw e;
+        }
+      });
+
+      if (req !== state.teachersReqId) return;
+      const records = [...map.values()].map((r) => ({ ...r, name: r.name || "Учитель" }));
+      records.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      state.teachersAll = records;
+      state.teachersBuilt = true;
+      applyTeachersFilter();
+    } catch (e) {
+      if (req === state.teachersReqId) state.teachersError = e?.message || "Не удалось загрузить работников";
+    } finally {
+      if (req === state.teachersReqId) {
+        state.teachersLoading = false;
+        refreshTeachersResults();
+      }
+    }
+  }
+
+  function reloadTeachers() {
+    state.teachersAll = [];
+    state.teachersBuilt = false;
+    state.teachersPage = 0;
+    state.teachersRows = [];
+    ensureTeachers(true);
+  }
+
+  function renderTeachersResults() {
+    const total = state.teachersTotal || 0;
+    const allOnPage = state.teachersSize === "all";
+    const size = allOnPage ? Math.max(1, total) : Number(state.teachersSize) || 10;
+    const page = state.teachersPage;
+    const pages = allOnPage ? 0 : state.teachersPages;
+    const from = total ? page * size + 1 : 0;
+    const to = Math.min(total, (page + 1) * size);
+    const subjectOptions = [...new Set((state.teachersAll || []).flatMap((r) => [...r.subjects]))]
+      .sort((a, b) => a.localeCompare(b, "ru"))
+      .map((s) => `<option value="${esc(s)}" ${s === state.teachersSubject ? "selected" : ""}>${esc(s)}</option>`)
+      .join("");
+    const classOptions = [...(state.allClasses || [])]
+      .sort((a, b) => a.level - b.level || a.label.localeCompare(b.label, "ru"))
+      .map((c) => `<option value="${esc(c.id)}" ${c.id === state.teachersClass ? "selected" : ""}>${esc(c.label)}</option>`)
+      .join("");
+    let body;
+    if (state.teachersLoading && !state.teachersRows.length) {
+      body = `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Загружаем работников…</h3><p class="muted" style="margin:0">Это может занять несколько секунд.</p></div>`;
+    } else if (state.teachersError) {
+      body = `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Не удалось загрузить список</h3><p class="muted" style="margin:0">${esc(state.teachersError)}</p><div style="margin-top:12px"><button class="btn" data-act="refresh">${ic("refresh", 15)} Повторить</button></div></div>`;
+    } else if (!state.teachersRows.length) {
+      body = teachersFilterActive()
+        ? `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Ничего не найдено</h3><p class="muted" style="margin:0">Измените поиск или фильтры.</p><div style="margin-top:12px"><button class="btn sm" data-act="teachers-reset">${ic("close", 13)} Сбросить фильтры</button></div></div>`
+        : `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Работники не найдены</h3><p class="muted" style="margin:0">В школе нет данных о работниках.</p></div>`;
+    } else {
+      body = `
+        <div class="tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="num">№</th>
+                <th>ФИО работника</th>
+                <th>Должность</th>
+                <th>Предметы</th>
+                <th>Классы</th>
+                <th>Классное руководство</th>
+                <th>Нагрузка</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${state.teachersRows.map((t, i) => `
+                <tr>
+                  <td class="num">${page * size + i + 1}</td>
+                  <td><b>${esc(t.name)}</b></td>
+                  <td>${esc(t.position || "—")}</td>
+                  <td title="${esc(teacherLabelsTitle(t.subjects))}">${esc(teacherLabelsText(t.subjects))}</td>
+                  <td title="${esc(teacherLabelsTitle(t.classes.values()))}">${esc(teacherLabelsText(t.classes.values()))}</td>
+                  <td title="${esc(teacherLabelsTitle(t.classTeacher.values()))}">${esc(teacherLabelsText(t.classTeacher.values()))}</td>
+                  <td>${t.assignments.length ? `${t.assignments.length} ${plural(t.assignments.length, "журнал", "журнала", "журналов")}` : "—"}</td>
+                  <td style="text-align:right;white-space:nowrap">${t.id ? `<button class="btn sm" data-act="employee-card" data-id="${esc(t.id)}">Карточка</button>` : ""}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    }
+    const pager = pages > 1
+      ? `<div class="grid-toolbar" style="justify-content:center;margin-top:12px">
+          <button class="btn sm" data-act="teachers-page" data-page="${page - 1}" ${page <= 0 ? "disabled" : ""}>← Назад</button>
+          ${studentsPageItems(page, pages).map((n) => n === "…"
+            ? `<span class="muted">…</span>`
+            : `<button class="btn sm" data-act="teachers-page" data-page="${n}" ${n === page ? "disabled" : ""}>${n + 1}</button>`).join("")}
+          <button class="btn sm" data-act="teachers-page" data-page="${page + 1}" ${page >= pages - 1 ? "disabled" : ""}>Вперёд →</button>
+        </div>`
+      : "";
+    return `
+      <div class="grid-toolbar" style="margin-bottom:8px">
+        <span class="muted">${total ? `Показаны ${from}–${to} из ${total}` : teachersFilterActive() ? "Ничего не найдено" : "Данные ещё не загружены"}</span>
+        <span class="grow"></span>
+        <span class="pill">${ic("users", 13)} Режим завуча</span>
+      </div>
+      <div class="grid-toolbar" style="margin-bottom:10px">
+        <select class="select" data-act="teachers-subject" title="Фильтр по предмету" style="width:190px">
+          <option value="">Все предметы</option>
+          ${subjectOptions}
+        </select>
+        <select class="select" data-act="teachers-class" title="Фильтр по классу" style="width:170px">
+          <option value="">Все классы</option>
+          ${classOptions}
+        </select>
+        <select class="select" data-act="teachers-role" title="Фильтр по роли" style="width:175px">
+          <option value="">Все работники</option>
+          <option value="subject" ${state.teachersRole === "subject" ? "selected" : ""}>Педагоги</option>
+          <option value="class" ${state.teachersRole === "class" ? "selected" : ""}>Классные руководители</option>
+        </select>
+        <select class="select" data-act="teachers-sort" title="Сортировка работников" style="width:180px">
+          <option value="original" ${state.teachersSort === "original" ? "selected" : ""}>По порядку</option>
+          <option value="name-asc" ${state.teachersSort === "name-asc" ? "selected" : ""}>ФИО А–Я</option>
+          <option value="name-desc" ${state.teachersSort === "name-desc" ? "selected" : ""}>ФИО Я–А</option>
+          <option value="subjects-desc" ${state.teachersSort === "subjects-desc" ? "selected" : ""}>Больше предметов</option>
+          <option value="classes-desc" ${state.teachersSort === "classes-desc" ? "selected" : ""}>Больше классов</option>
+          <option value="load-desc" ${state.teachersSort === "load-desc" ? "selected" : ""}>Больше нагрузки</option>
+        </select>
+        ${teachersCustomized() ? `<button class="btn sm" data-act="teachers-reset" title="Сбросить поиск, фильтры и сортировку">${ic("close", 13)} Сбросить</button>` : ""}
+      </div>
+      ${body}
+      ${pager}
+    `;
+  }
+
+  function refreshTeachersResults() {
+    if (!state.open || state.view !== "teachers") return;
+    const box = shadow.getElementById("teachers-results");
+    if (box) box.innerHTML = renderTeachersResults();
+    else renderMain();
+    const summary = shadow.getElementById("teachers-summary");
+    if (summary) summary.textContent = teachersSummary();
+  }
+
+  function renderTeachersView() {
+    if (!state.headTeacher) {
+      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Раздел недоступен</h3><p class="muted" style="margin:0">Список работников школы доступен завучу.</p></div>`;
+    }
+    const size = state.teachersSize;
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>Работники</h2>
+          <p><span id="teachers-summary">${esc(teachersSummary())}</span>${state.school?.label ? ` · ${esc(state.school.label)}` : ""}</p>
+        </div>
+        <div class="head-actions">
+          <input class="inp" type="search" data-act="teachers-search" placeholder="Поиск по ФИО, должности, предмету или классу…" value="${esc(state.teachersSearch)}" style="width:260px">
+          <select class="select" data-act="teachers-size" title="Работников на странице">
+            ${[10, 20, 50].map((n) => `<option value="${n}" ${n === size ? "selected" : ""}>${n} на странице</option>`).join("")}
+            <option value="all" ${size === "all" ? "selected" : ""}>Все</option>
+          </select>
+          <button class="btn" data-act="refresh" ${state.teachersLoading ? "disabled" : ""}>${ic("refresh", 15)} Обновить</button>
+        </div>
+      </div>
+      <div id="teachers-results">${renderTeachersResults()}</div>
+    `;
+  }
+
   function openStudentPerformance(profileId) {
     const row = state.studentsRows.find((s) => s.profile_id === profileId);
     if (!row) return;
@@ -2944,6 +3325,118 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderModal();
   }
 
+  function employeeAddress(p) {
+    return [
+      p?.address_post_index,
+      p?.address_region,
+      p?.address_district,
+      p?.address_settlement,
+      p?.address_street_type_name,
+      p?.address_street,
+      p?.address_house,
+      p?.address_housing,
+      p?.address_building_number,
+    ].filter(Boolean).join(", ");
+  }
+
+  async function openEmployeeCard(profileId) {
+    const row =
+      (state.teachersRows || []).find((t) => t.id === profileId) ||
+      (state.teachersAll || []).find((t) => t.id === profileId);
+    if (!row) return;
+    state.modal = {
+      kind: "employee",
+      employeeId: profileId,
+      employee: row,
+      profile: null,
+      work: null,
+      classes: null,
+      subjects: null,
+      loading: true,
+      error: null,
+      title: "Карточка работника",
+      sub: [row.name, row.position].filter(Boolean).join(" · "),
+      cancelLabel: "Закрыть",
+    };
+    renderModal();
+    const safe = async (path) => {
+      try {
+        return await api(path);
+      } catch (e) {
+        if (e instanceof AuthError) throw e;
+        return null;
+      }
+    };
+    try {
+      const [profile, work, classes, subjects] = await Promise.all([
+        safe(`/institution/schools/${state.school.id}/employees/profileid/${profileId}`),
+        safe(`/institution/schools/${state.school.id}/employees/${profileId}/work`),
+        safe(`/education/planning/schools/${state.school.id}/classes/by_teacher/${profileId}`),
+        safe(`/institution/schools/${state.school.id}/educational_school_subjects/by_teacher/${profileId}`),
+      ]);
+      if (state.modal?.employeeId !== profileId) return;
+      state.modal = {
+        ...state.modal,
+        profile,
+        work,
+        classes,
+        subjects,
+        loading: false,
+        error: profile ? null : "Не удалось загрузить личное дело работника",
+        sub: [employeeName(profile) || row.name, row.position].filter(Boolean).join(" · "),
+      };
+    } catch (e) {
+      if (state.modal?.employeeId !== profileId) return;
+      state.modal = {
+        ...state.modal,
+        loading: false,
+        error: e?.message || "Не удалось загрузить карточку работника",
+      };
+    }
+    renderModal();
+  }
+
+  function renderEmployeeModal(m) {
+    if (m.loading) {
+      return `<div class="empty"><p class="muted" style="margin:0">Загружаем карточку…</p></div>`;
+    }
+    if (m.error) {
+      return `<div class="empty"><p class="muted" style="margin:0">${esc(m.error)}</p></div>`;
+    }
+    const p = m.profile || {};
+    const w = m.work || {};
+    const main = p.rios_profile_main?.rios_data || {};
+    const contacts = p.rios_profile_contacts?.rios_data || {};
+    const workMain = w.rios_work_in_education_sector_main?.rios_data || {};
+    const name = employeeName(p) || m.employee?.name || "—";
+    const position = workMain.current_position_name || p.current_position || m.employee?.position || "—";
+    const classes = (Array.isArray(m.classes) ? m.classes : [])
+      .map((c) => classLabelFrom(c) || c.label || "")
+      .filter(Boolean);
+    const subjects = (Array.isArray(m.subjects) ? m.subjects : [])
+      .map((s) => s.summary || s.subject?.as_json?.subject?.summary || s.short_name || "")
+      .filter(Boolean);
+    const status = p.dt_termination || m.employee?.termination ? "Уволен" : "Работает";
+    const load = m.employee?.assignments?.length || 0;
+    const rows = [
+      ["ФИО", name],
+      ["Должность", position],
+      ["Статус", status],
+      ["Пол", main.gender_name],
+      ["Дата приёма", dateLabel(p.dt_employment)],
+      ["Дата увольнения", dateLabel(p.dt_termination)],
+      ["Телефон", contacts.mobile_phone_number || contacts.home_phone_number],
+      ["Электронная почта", contacts.email],
+      ["Адрес", employeeAddress(p)],
+      ["Классное руководство", classes.join(", ")],
+      ["Предметы", subjects.join(", ")],
+      ["Нагрузка", load ? `${load} ${plural(load, "журнал", "журнала", "журналов")}` : ""],
+    ];
+    return `<div class="card-grid">
+      ${rows.map(([k, v]) => `<div class="muted">${esc(k)}</div><div>${esc(v || "—")}</div>`).join("")}
+    </div>`;
+  }
+
   function renderStudentCardBody(s, classes) {
     const address = [
       s.address_post_index,
@@ -2969,7 +3462,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       ["Форма обучения", s.form_education],
       ["Иностранные языки", Array.isArray(s.foreign_languages) ? s.foreign_languages.join(", ") : s.foreign_languages],
     ];
-    return `<div style="display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px;font-size:12.5px;line-height:1.45">
+    return `<div class="card-grid">
       ${rows.map(([k, v]) => `<div class="muted">${esc(k)}</div><div>${esc(v || "—")}</div>`).join("")}
     </div>`;
   }
@@ -4784,11 +5277,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     let html = "";
     if (state.modal) {
       const m = state.modal;
+      const cardModal = m.kind === "student" || m.kind === "employee";
       html += `<div class="modal-back" data-act="modal-close"></div>
-        <div class="modal" role="dialog" aria-modal="true">
+        <div class="modal${cardModal ? " modal-card" : ""}" role="dialog" aria-modal="true">
           <h3>${esc(m.title || "")}</h3>
           ${m.sub ? `<p class="sub">${esc(m.sub)}</p>` : ""}
-          ${m.kind === "student" ? renderStudentModal(m) : m.body || ""}
+          ${m.kind === "student" ? renderStudentModal(m) : m.kind === "employee" ? renderEmployeeModal(m) : m.body || ""}
           <div class="actions">
             <button class="btn" data-act="modal-close">${esc(m.cancelLabel || "Отмена")}</button>
             ${m.onOk ? `<button class="btn ${m.danger ? "danger" : "primary"}" data-act="modal-ok">${esc(m.okLabel || "Сохранить")}</button>` : ""}
@@ -5087,6 +5581,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "students-page":
         loadStudentsPage(Number(el.dataset.page));
         break;
+      case "teachers-page":
+        state.teachersPage = Number(el.dataset.page) || 0;
+        applyTeachersFilter();
+        refreshTeachersResults();
+        break;
+      case "teachers-reset":
+        state.teachersSearch = "";
+        state.teachersSubject = "";
+        state.teachersClass = "";
+        state.teachersRole = "";
+        state.teachersSort = "original";
+        state.teachersPage = 0;
+        clearTimeout(state.teachersSearchTimer);
+        applyTeachersFilter();
+        renderMain();
+        break;
       case "students-reset":
         state.studentsSearch = "";
         state.studentsParallel = "";
@@ -5101,6 +5611,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "open-student":
         openStudentCard(el.dataset.id);
+        break;
+      case "employee-card":
+        openEmployeeCard(el.dataset.id);
         break;
       case "open-student-perf":
         openStudentPerformance(el.dataset.id);
@@ -5129,6 +5642,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "refresh":
         if (state.view === "students") {
           reloadStudents();
+          break;
+        }
+        if (state.view === "teachers") {
+          reloadTeachers();
           break;
         }
         if (hasUnsaved()) {
@@ -5353,6 +5870,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         loadStudentsPage(0);
       }
     }
+    if (el.dataset.act === "teachers-size") {
+      state.teachersSize = el.value === "all" ? "all" : Number(el.value) || 10;
+      state.teachersPage = 0;
+      applyTeachersFilter();
+      refreshTeachersResults();
+    }
+    if (el.dataset.act === "teachers-subject" || el.dataset.act === "teachers-class" || el.dataset.act === "teachers-role" || el.dataset.act === "teachers-sort") {
+      if (el.dataset.act === "teachers-subject") state.teachersSubject = el.value;
+      if (el.dataset.act === "teachers-class") state.teachersClass = el.value;
+      if (el.dataset.act === "teachers-role") state.teachersRole = el.value;
+      if (el.dataset.act === "teachers-sort") state.teachersSort = el.value;
+      state.teachersPage = 0;
+      applyTeachersFilter();
+      refreshTeachersResults();
+    }
   }
 
   function onShellInput(e) {
@@ -5390,6 +5922,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else {
         state.studentsSearchTimer = setTimeout(() => loadStudentsPage(0), 250);
       }
+    }
+    if (el.dataset.act === "teachers-search") {
+      state.teachersSearch = el.value;
+      state.teachersPage = 0;
+      clearTimeout(state.teachersSearchTimer);
+      state.teachersSearchTimer = setTimeout(() => {
+        applyTeachersFilter();
+        refreshTeachersResults();
+      }, 250);
     }
 
   }
