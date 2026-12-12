@@ -21,6 +21,8 @@
   const AUDIT_KEY = "esplus.audit";
   const ROLES_KEY = "esplus.localRoles.v1";
   const SUBGROUPS_KEY = "esplus.localSubgroups.v1";
+  const SCHOOL30_SUBGROUPS_URL =
+    "https://raw.githubusercontent.com/morkxdddd/e-schools-by-fix/main/data/subgroups-school-30.json";
   const UPDATE_KEY = "esplus.update.v1";
   const UPDATE_REPO = "morkxdddd/e-schools-by-fix";
   const UPDATE_INTERVAL = 24 * 60 * 60 * 1000;
@@ -31,7 +33,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.15.0";
+    return "1.16.0";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -580,6 +582,7 @@
     adminSaving: false,
     adminError: null,
     adminDirty: false,
+    remoteSubgroupsLoading: false,
     adminLocal: false,
     adminMode: "none",
     adminReqId: 0,
@@ -4081,6 +4084,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     </div>`;
   }
 
+  function isSchool30() {
+    const label = String(state.school?.label || "").replace(/[«»"]/g, " ").replace(/\s+/g, " ").trim();
+    if (!label) return false;
+    return /(?:^|\s)(?:сш|школа(?:-интернат)?|гимназия|лицей)\s*(?:№|#)?\s*30(?!\d)/i.test(label);
+  }
+
   function renderSubgroupFilePanel() {
     return `
       <div style="border-top:1px solid var(--line);margin-top:16px;padding-top:12px">
@@ -4089,6 +4098,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" data-act="subgroups-export">${ic("download", 14)} Выгрузить подгруппы</button>
           <button class="btn" data-act="subgroups-import-pick">${ic("download", 14)} Загрузить подгруппы</button>
+          ${isSchool30() ? `<button class="btn" data-act="subgroups-import-school30" ${state.remoteSubgroupsLoading ? "disabled" : ""}>${ic("download", 14)} ${state.remoteSubgroupsLoading ? "Загружаем…" : "Загрузить для СШ30"}</button>` : ""}
           <input type="file" id="subgroups-import-file" data-act="subgroups-import" accept=".json,application/json" style="display:none">
         </div>
       </div>`;
@@ -4152,38 +4162,41 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     });
   }
 
-  async function importSubgroupsFile(file) {
-    if (!file || !state.rolesUnlocked) return;
+  function parseImportedSubgroups(payload) {
+    const source = payload?.subgroups ?? payload;
+    if (!source || typeof source !== "object" || Array.isArray(source)) {
+      throw new Error("В файле нет локальных подгрупп");
+    }
+    const imported = {};
+    for (const [key, entry] of Object.entries(source)) {
+      if (typeof key !== "string" || !/^[^:]{1,80}:[^:]{1,80}:[^:]{1,40}$/.test(key)) continue;
+      if (!entry || typeof entry !== "object") continue;
+      const normalized = normalizeImportedSubgroup(entry);
+      if (normalized.groups.length || normalized.mode === "class") imported[key] = normalized;
+    }
+    if (!Object.keys(imported).length) {
+      throw new Error("В файле нет корректных подгрупп");
+    }
+    return imported;
+  }
+
+  async function applyImportedSubgroups(payload, sourceLabel) {
+    if (!state.rolesUnlocked) return;
     if (state.adminDirty) {
       toast("Сначала сохраните или отмените изменения подгрупп", "err");
       return;
     }
-    let payload;
+    let imported;
     try {
-      payload = JSON.parse(await readFileText(file));
-    } catch {
-      toast("Файл не является корректным JSON", "err");
+      imported = parseImportedSubgroups(payload);
+    } catch (e) {
+      toast(e?.message || "В файле нет локальных подгрупп", "err");
       return;
-    }
-    const source = payload?.subgroups ?? payload;
-    if (!source || typeof source !== "object" || Array.isArray(source)) {
-      toast("В файле нет локальных подгрупп", "err");
-      return;
-    }
-    const imported = {};
-    for (const [key, entry] of Object.entries(source)) {
-      if (typeof key !== "string" || !key || !entry || typeof entry !== "object") continue;
-      const normalized = normalizeImportedSubgroup(entry);
-      if (normalized.groups.length || normalized.mode === "class") imported[key] = normalized;
     }
     const count = Object.keys(imported).length;
-    if (!count) {
-      toast("В файле нет корректных подгрупп", "err");
-      return;
-    }
     const ok = await confirmDialog({
       title: "Загрузить подгруппы?",
-      sub: `Записей в файле: ${count}. Совпадающие классы и предметы будут заменены, остальные локальные подгруппы останутся. Роли и пароль не изменятся.`,
+      sub: `${sourceLabel ? sourceLabel + " " : ""}Записей: ${count}. Совпадающие классы и предметы будут заменены, остальные локальные подгруппы останутся. Роли и пароль не изменятся.`,
       okLabel: "Загрузить",
     });
     if (!ok) return;
@@ -4203,6 +4216,64 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       else renderMain();
     } catch (e) {
       toast(e?.message || "Не удалось загрузить подгруппы", "err");
+    }
+  }
+
+  async function importSubgroupsFile(file) {
+    if (!file || !state.rolesUnlocked) return;
+    if (state.adminDirty) {
+      toast("Сначала сохраните или отмените изменения подгрупп", "err");
+      return;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(await readFileText(file));
+    } catch {
+      toast("Файл не является корректным JSON", "err");
+      return;
+    }
+    await applyImportedSubgroups(payload, `Файл «${file.name}».`);
+  }
+
+  async function importSchool30Subgroups() {
+    if (!state.rolesUnlocked || state.remoteSubgroupsLoading) return;
+    if (state.adminDirty) {
+      toast("Сначала сохраните или отмените изменения подгрупп", "err");
+      return;
+    }
+    state.remoteSubgroupsLoading = true;
+    renderMain();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const url = `${SCHOOL30_SUBGROUPS_URL}?v=${Date.now()}`;
+      const res = await fetch(url, {
+        cache: "no-store",
+        credentials: "omit",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        if (res.status === 404) {
+          throw new Error("Файл для СШ30 ещё не добавлен на GitHub: data/subgroups-school-30.json");
+        }
+        throw new Error(`GitHub вернул ошибку ${res.status}`);
+      }
+      const text = await res.text();
+      if (text.length > 2_000_000) throw new Error("Файл с GitHub слишком большой");
+      let payload;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        throw new Error("JSON с GitHub повреждён");
+      }
+      await applyImportedSubgroups(payload, "Источник: GitHub, настройки для СШ30.");
+    } catch (e) {
+      toast(e?.name === "AbortError" ? "GitHub не ответил вовремя" : e?.message || "Не удалось загрузить настройки с GitHub", "err");
+    } finally {
+      clearTimeout(timer);
+      state.remoteSubgroupsLoading = false;
+      renderMain();
     }
   }
 
@@ -4870,6 +4941,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "subgroups-import-pick":
         shadow.getElementById("subgroups-import-file")?.click();
+        break;
+      case "subgroups-import-school30":
+        importSchool30Subgroups();
         break;
       case "students-page":
         loadStudentsPage(Number(el.dataset.page));
