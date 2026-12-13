@@ -33,7 +33,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.16.6";
+    return "1.17.3";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -98,12 +98,21 @@
   const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
   const MONTHS_FULL = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
 
+  const UI_SCALE_PRESETS = {
+    phone: { label: "Телефон", scale: 1 },
+    tablet: { label: "Планшет", scale: 1.05 },
+    laptop: { label: "Ноутбук", scale: 1 },
+    desktop: { label: "Компьютер", scale: 1.1 },
+    large: { label: "Большой экран", scale: 1.2 },
+  };
+
   const DEFAULTS = {
     confirmSave: true,
     showTopic: true,
     theme: "auto",
     lastAssignment: null,
     uiScale: 1,
+    uiScalePreset: "auto",
   };
 
   /* ------------------------------------------------------------------ */
@@ -202,9 +211,18 @@
     return count ? (sum / count).toFixed(2) : "";
   }
 
+  function normalizeSettings(value) {
+    const raw = value && typeof value === "object" ? value : {};
+    const merged = { ...DEFAULTS, ...raw };
+    if (!raw.uiScalePreset) {
+      merged.uiScalePreset = clampUiScale(raw.uiScale) === 1 ? "auto" : "custom";
+    }
+    return merged;
+  }
+
   function readSettings() {
     try {
-      return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") || {}) };
+      return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"));
     } catch {
       return { ...DEFAULTS };
     }
@@ -228,12 +246,13 @@
       const data = await chrome.storage.local.get(SETTINGS_KEY);
       const stored = data?.[SETTINGS_KEY];
       if (stored && typeof stored === "object") {
-        state.settings = { ...state.settings, ...stored };
+        state.settings = normalizeSettings({ ...state.settings, ...stored });
       } else {
         await chrome.storage.local.set({ [SETTINGS_KEY]: state.settings });
       }
       applyTheme();
       setUiScaleVars(shadow?.querySelector(".app"));
+      updateUiScaleLabel();
     } catch {}
   }
 
@@ -243,23 +262,93 @@
     return Math.min(2, Math.max(0.8, Math.round(n * 100) / 100));
   }
 
+  function uiScalePresetId() {
+    const id = String(state.settings.uiScalePreset || "auto");
+    if (id === "auto" || id === "custom" || UI_SCALE_PRESETS[id]) return id;
+    return "auto";
+  }
+
+  function detectUiPreset() {
+    const width = Number(window.screen?.width) || Number(window.innerWidth) || 0;
+    if (MOBILE_SHELL || width <= 640) return "phone";
+    if (width <= 1100) return "tablet";
+    if (width <= 1920) return "laptop";
+    if (width <= 2560) return "desktop";
+    return "large";
+  }
+
+  function uiPresetScale(id) {
+    const key = id === "auto" ? detectUiPreset() : id;
+    return clampUiScale(UI_SCALE_PRESETS[key]?.scale ?? 1);
+  }
+
   function uiScale() {
-    return clampUiScale(state.settings.uiScale);
+    const id = uiScalePresetId();
+    return id === "custom" ? clampUiScale(state.settings.uiScale) : uiPresetScale(id);
   }
 
   function setUiScaleVars(app, z = uiScale()) {
     if (!app) return;
-    app.style.setProperty("--ui-scale", String(z));
+    app.style.setProperty("--ui-zoom", String(z));
+    app.style.setProperty("--ui-zoom-inv", String(1 / z));
+    // Journal cells no longer multiply their own sizes: the whole app is scaled.
+    app.style.setProperty("--journal-scale", "1");
   }
 
-  function applyUiScale(value, persist = true) {
+  function uiScaleLabelText() {
+    const id = uiScalePresetId();
+    const z = uiScale();
+    const percent = `${Math.round(z * 100)}%`;
+    if (id === "auto") {
+      const detected = UI_SCALE_PRESETS[detectUiPreset()]?.label || "Авто";
+      return `Авто · ${detected} · ${percent}`;
+    }
+    if (id === "custom") return `Свой масштаб · ${percent}`;
+    return `${UI_SCALE_PRESETS[id]?.label || "Масштаб"} · ${percent}`;
+  }
+
+  function updateUiScaleLabel() {
+    const label = shadow?.getElementById("ui-scale-label");
+    if (label) label.textContent = uiScaleLabelText();
+    const current = shadow?.getElementById("ui-scale-current");
+    if (current && shadow?.activeElement !== current) current.value = String(Math.round(uiScale() * 100));
+    const preset = shadow?.querySelector('[data-act="ui-scale-preset"]');
+    if (preset) preset.value = uiScalePresetId();
+  }
+
+  function applyUiScale(value, persist = true, preset = null) {
     const z = clampUiScale(value);
     state.settings.uiScale = z;
+    if (preset) state.settings.uiScalePreset = preset;
     setUiScaleVars(shadow?.querySelector(".app"), z);
-    const label = shadow?.getElementById("zoom-label");
-    if (label) label.textContent = `${Math.round(z * 100)}% · пинч в журнале`;
-    if (persist) writeSettings({ uiScale: z });
+    updateUiScaleLabel();
+    if (persist) writeSettings({ uiScale: z, ...(preset ? { uiScalePreset: preset } : {}) });
   }
+
+  function stepUiScale(dir) {
+    const current = Math.round(uiScale() * 100);
+    // Snap to the next/previous 10% step so 133% becomes 140% on "+" and
+    // 130% on "−", instead of adding 10 to the current custom value.
+    const next = dir > 0
+      ? Math.ceil((current + 1) / 10) * 10
+      : Math.floor((current - 1) / 10) * 10;
+    applyUiScale(clampUiScale(next / 100), true, "custom");
+  }
+
+  function applyUiScalePreset(id, persist = true) {
+    const key = id === "custom" ? "custom" : id === "auto" || UI_SCALE_PRESETS[id] ? id : "auto";
+    const z = key === "custom" ? clampUiScale(state.settings.uiScale) : uiPresetScale(key);
+    applyUiScale(z, persist, key);
+  }
+
+  function syncAutoUiScale(persist = true) {
+    if (uiScalePresetId() !== "auto") return;
+    const z = uiPresetScale("auto");
+    if (Math.abs(z - clampUiScale(state.settings.uiScale)) < 0.001) return;
+    applyUiScale(z, persist, "auto");
+  }
+
+  let uiScaleResizeTimer = null;
 
   function tokenExpiresAt(value) {
     try {
@@ -628,6 +717,8 @@
     teachersError: null,
     teachersReqId: 0,
     teachersSearchTimer: null,
+    employeeCard: null,
+    studentCard: null,
     perf: null,
     cards: {},
     active: null,
@@ -753,19 +844,28 @@ button { cursor: pointer; }
 .app {
   --radius: 14px;
   --top-h: 62px;
-  margin: auto; width: min(1480px, 100%); height: min(940px, 100%);
+  --ui-zoom: 1;
+  --ui-zoom-inv: 1;
+  margin: auto;
+  width: min(calc(1480px * var(--ui-zoom-inv)), calc(100% * var(--ui-zoom-inv)));
+  height: min(calc(940px * var(--ui-zoom-inv)), calc(100% * var(--ui-zoom-inv)));
   border-radius: 20px; overflow: hidden; display: grid;
   grid-template-columns: 238px minmax(0, 1fr);
   grid-template-rows: var(--top-h) minmax(0, 1fr);
   background: var(--bg); color: var(--text);
   box-shadow: 0 30px 80px rgba(8, 10, 24, .38), 0 2px 0 rgba(255,255,255,.06) inset;
   border: 1px solid var(--line);
-  animation: slideUp .2s cubic-bezier(.2,.8,.3,1);
+  transform: scale(var(--ui-zoom));
+  transform-origin: center center;
+  animation: appFade .18s ease;
   font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
 }
+@keyframes appFade { from { opacity: 0 } to { opacity: 1 } }
 .overlay.fullscreen { padding: 0; }
 .app.fullscreen {
-  width: 100%; height: 100%; max-height: none; border-radius: 0; border: 0;
+  width: calc(100% * var(--ui-zoom-inv, 1));
+  height: calc(100% * var(--ui-zoom-inv, 1));
+  max-height: none; border-radius: 0; border: 0;
   grid-template-columns: minmax(0, 1fr);
 }
 .app.fullscreen .main { grid-column: 1; }
@@ -1103,6 +1203,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .modal-card .card-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 24px; font-size: 14.5px; line-height: 1.55; }
 .modal-card .card-grid > .muted { color: var(--muted); }
 .modal-card .empty { padding: 28px 10px; }
+.emp-card { padding: 22px 24px; }
+.emp-card .card-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 24px; font-size: 14px; line-height: 1.55; }
+.emp-card .card-grid > .muted { color: var(--muted); }
+.emp-card .empty { padding: 28px 10px; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal .field { margin-top: 12px; }
 .modal .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
@@ -1208,6 +1312,30 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .toggle.on { background: var(--primary); }
 .toggle.on::after { transform: translateX(16px); }
 .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 10.5px; color: var(--muted); }
+.scale-value {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0;
+  min-width: 74px; height: 29px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--surface);
+  font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+  cursor: text; line-height: 1; box-shadow: inset 0 1px 2px rgba(16, 24, 40, .04);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.scale-value:focus-within {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.scale-value input {
+  width: 3.2ch; height: 100%; padding: 0; border: 0; outline: 0; background: transparent;
+  color: var(--text); font: inherit; font-variant-numeric: tabular-nums;
+  text-align: right; line-height: normal;
+}
+@supports (field-sizing: content) {
+  .scale-value input { width: auto; min-width: 2ch; field-sizing: content; }
+}
+.scale-value span {
+  display: flex; align-items: center; height: 100%;
+  color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1; opacity: .62;
+}
 .pill.ok { color: var(--success); background: var(--success-soft); border-color: transparent; }
 .pill.warn { color: var(--warning); background: var(--warning-soft); border-color: transparent; }
 .pill.status-server { color: var(--success); background: var(--success-soft); border-color: transparent; }
@@ -1245,8 +1373,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 /* Android WebView: edge-to-edge app shell, drawer navigation, compact controls. */
 .app.mobile {
   --top-h: 56px;
-  --ui-scale: 1;
-  width: 100%; height: 100%; max-height: none; margin: 0;
+  --journal-scale: 1;
+  width: calc(100% * var(--ui-zoom-inv, 1));
+  height: calc(100% * var(--ui-zoom-inv, 1));
+  max-height: none; margin: 0;
   border: 0; border-radius: 0;
   animation: none;
   grid-template-columns: minmax(0, 1fr);
@@ -1267,6 +1397,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .icon-btn { width: 36px; height: 36px; }
 .app.mobile .btn { height: 38px; padding: 0 14px; font-size: 13px; }
 .app.mobile .btn.sm { height: 32px; padding: 0 11px; font-size: 12px; }
+.app.mobile .scale-value { height: 32px; min-width: 80px; }
 .app.mobile .inp, .app.mobile .select { height: 38px; font-size: 13px; }
 .app.mobile .nav-item { font-size: 14px; padding: 11px 10px; }
 .app.mobile .sidebar {
@@ -1305,23 +1436,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .legend { display: none; }
 .app.mobile .grid-wrap { max-height: calc(100vh - 250px); border-radius: 12px; }
 .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
-  min-width: calc(150px * var(--ui-scale, 1));
-  max-width: calc(150px * var(--ui-scale, 1));
+  min-width: calc(150px * var(--journal-scale, 1));
+  max-width: calc(150px * var(--journal-scale, 1));
   padding: 0 8px;
 }
-.app.mobile .jgrid thead th { height: calc(44px * var(--ui-scale, 1)); }
-.app.mobile .jgrid thead th.lesson { min-width: calc(44px * var(--ui-scale, 1)); }
-.app.mobile .jgrid td, .app.mobile .cell { height: calc(40px * var(--ui-scale, 1)); }
+.app.mobile .jgrid thead th { height: calc(44px * var(--journal-scale, 1)); }
+.app.mobile .jgrid thead th.lesson { min-width: calc(44px * var(--journal-scale, 1)); }
+.app.mobile .jgrid td, .app.mobile .cell { height: calc(40px * var(--journal-scale, 1)); }
 .app.mobile .cell .plus { display: none; }
 .app.mobile .chip {
-  min-width: calc(26px * var(--ui-scale, 1));
-  height: calc(26px * var(--ui-scale, 1));
-  font-size: calc(11.5px * var(--ui-scale, 1));
+  min-width: calc(26px * var(--journal-scale, 1));
+  height: calc(26px * var(--journal-scale, 1));
+  font-size: calc(11.5px * var(--journal-scale, 1));
 }
-.app.mobile .jgrid thead th .d { font-size: calc(13px * var(--ui-scale, 1)); }
-.app.mobile .jgrid thead th .w { font-size: calc(10.5px * var(--ui-scale, 1)); }
-.app.mobile .stud-cell .nm { font-size: calc(13px * var(--ui-scale, 1)); }
-.app.mobile .jgrid .stat-cell { font-size: calc(12px * var(--ui-scale, 1)); }
+.app.mobile .jgrid thead th .d { font-size: calc(13px * var(--journal-scale, 1)); }
+.app.mobile .jgrid thead th .w { font-size: calc(10.5px * var(--journal-scale, 1)); }
+.app.mobile .stud-cell .nm { font-size: calc(13px * var(--journal-scale, 1)); }
+.app.mobile .jgrid .stat-cell { font-size: calc(12px * var(--journal-scale, 1)); }
 .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 8px; }
 .app.mobile .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .app.mobile .settings-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1333,11 +1464,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .hero { padding: 14px; }
 .app.mobile .hero h1 { font-size: 19px; }
 .app.mobile .tbl th, .app.mobile .tbl td { padding: 8px 9px; }
+.app.mobile .emp-card { padding: 14px; }
+.app.mobile .emp-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
 @media (max-width: 700px) {
   .app-mobile .modal { width: 100vw; max-height: 100vh; border-radius: 0; padding: 16px; }
   .app-mobile .drawer { width: 100vw; }
   .app-mobile .modal .actions { flex-wrap: wrap; }
   .app-mobile .modal-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
+  .emp-card { padding: 14px; }
+  .emp-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
 }
 .app-mobile .toasts { right: 10px; left: 10px; bottom: 76px; }
 .app-mobile .toast { min-width: 0; max-width: none; }
@@ -1357,22 +1492,24 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app.mobile .stat-row { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
   .app.mobile .settings-grid { grid-template-columns: 1fr 1fr; }
   .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
-    min-width: calc(190px * var(--ui-scale, 1));
-    max-width: calc(190px * var(--ui-scale, 1));
+    min-width: calc(190px * var(--journal-scale, 1));
+    max-width: calc(190px * var(--journal-scale, 1));
   }
-  .app.mobile .jgrid thead th.lesson { min-width: calc(50px * var(--ui-scale, 1)); }
-  .app.mobile .jgrid td, .app.mobile .cell { height: calc(44px * var(--ui-scale, 1)); }
+  .app.mobile .jgrid thead th.lesson { min-width: calc(50px * var(--journal-scale, 1)); }
+  .app.mobile .jgrid td, .app.mobile .cell { height: calc(44px * var(--journal-scale, 1)); }
   .app.mobile .chip {
-    min-width: calc(28px * var(--ui-scale, 1));
-    height: calc(28px * var(--ui-scale, 1));
-    font-size: calc(12.5px * var(--ui-scale, 1));
+    min-width: calc(28px * var(--journal-scale, 1));
+    height: calc(28px * var(--journal-scale, 1));
+    font-size: calc(12.5px * var(--journal-scale, 1));
   }
   .app.mobile .grid-wrap { max-height: calc(100vh - 230px); }
 }
 
 /* Journal-only: hide the app chrome and leave the mark grid on screen. */
 .app.journal-only {
-  width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
+  width: calc(100% * var(--ui-zoom-inv, 1));
+  height: calc(100% * var(--ui-zoom-inv, 1));
+  max-height: none; border: 0; border-radius: 0;
   grid-template-rows: minmax(0, 1fr);
 }
 
@@ -1572,6 +1709,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else if (state.drawer) {
         closeDrawer();
         e.stopPropagation();
+      } else if (state.employeeCard) {
+        state.employeeCard = null;
+        renderMain();
+        e.stopPropagation();
+      } else if (state.studentCard) {
+        state.studentCard = null;
+        renderMain();
+        e.stopPropagation();
       } else if (state.journalOnly) {
         applyJournalOnly(false);
         e.stopPropagation();
@@ -1584,8 +1729,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else if (state.navOpen) {
         setNav(false);
         e.stopPropagation();
-      } else if (!isTypingTarget(e)) {
-        toggle(false);
+      } else if (state.view !== "dashboard") {
+        // Esc is a back action: return to the main page instead of hiding the panel.
+        setView("dashboard");
+        e.stopPropagation();
       }
       return;
     }
@@ -1645,6 +1792,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (distance < 20) return;
     if (e.cancelable) e.preventDefault();
     const scale = uiScale();
+    if (uiScalePresetId() !== "custom") state.settings.uiScalePreset = "custom";
     pinchState = { distance, scale, pending: scale, raf: 0 };
   }
 
@@ -1667,7 +1815,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (pinchState.raf) cancelAnimationFrame(pinchState.raf);
     const finalScale = pinchState.pending;
     pinchState = null;
-    applyUiScale(finalScale);
+    applyUiScale(finalScale, true, "custom");
   }
 
   function setHotColumn(ci) {
@@ -1840,6 +1988,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.popover = null;
     state.modal = null;
     state.drawer = null;
+    state.employeeCard = null;
+    state.studentCard = null;
     state.hover = null;
     state.hoverKey = null;
     state.hotCol = null;
@@ -2782,6 +2932,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!state.headTeacher) {
       return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Раздел недоступен</h3><p class="muted" style="margin:0">Список учеников школы доступен завучу.</p></div>`;
     }
+    if (state.studentCard) return renderStudentCardView();
     const size = state.studentsSize;
     return `
       <div class="page-head">
@@ -3226,6 +3377,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!state.headTeacher) {
       return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Раздел недоступен</h3><p class="muted" style="margin:0">Список работников школы доступен завучу.</p></div>`;
     }
+    if (state.employeeCard) return renderEmployeeCardView();
     const size = state.teachersSize;
     return `
       <div class="page-head">
@@ -3295,41 +3447,64 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   async function openStudentCard(profileId) {
-    const row = state.studentsRows.find((s) => s.profile_id === profileId);
+    const row =
+      (state.studentsRows || []).find((s) => s.profile_id === profileId) ||
+      (state.studentsAll || []).find((s) => s.profile_id === profileId);
     if (!row) return;
-    state.modal = {
-      kind: "student",
+    state.modal = null;
+    state.studentCard = {
       studentId: profileId,
+      row,
       student: null,
-      classes: row.classes,
+      classes: Array.isArray(row.classes) ? row.classes : [],
       tab: "info",
       quarter: state.quarter || state.quarters[0]?.id || "FIRST_QUARTER",
       perfCache: {},
       perfLoading: false,
       perfError: null,
       loadError: null,
-      title: "Карточка обучающегося",
-      sub: studentCardName(row),
-      cancelLabel: "Закрыть",
     };
-    renderModal();
+    if (state.view !== "students") {
+      state.view = "students";
+      renderSidebar();
+    }
+    renderMain();
+    shadow.getElementById("main")?.scrollTo?.({ top: 0 });
     try {
       const s = await api(`/institution/schools/${state.school.id}/students/${profileId}`);
-      if (state.modal?.studentId !== profileId) return;
-      state.modal = {
-        ...state.modal,
+      if (state.studentCard?.studentId !== profileId) return;
+      state.studentCard = {
+        ...state.studentCard,
         student: s,
-        title: studentCardName(s),
-        sub: `${classLabels(row.classes)} · ${statusLabel(s.status)}`,
+        classes: Array.isArray(s?.classes) && s.classes.some((c) => c && (c.uuid || c.id || c.level || c.label))
+          ? s.classes
+          : state.studentCard.classes,
       };
     } catch (e) {
-      if (state.modal?.studentId !== profileId) return;
-      state.modal = {
-        ...state.modal,
+      if (state.studentCard?.studentId !== profileId) return;
+      state.studentCard = {
+        ...state.studentCard,
         loadError: e?.message || "Не удалось загрузить карточку",
       };
     }
-    renderModal();
+    renderMain();
+  }
+
+  function renderStudentCardView() {
+    const c = state.studentCard;
+    if (!c) return "";
+    const student = c.student || c.row;
+    const status = c.student ? statusLabel(c.student.status) : "";
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <button class="btn sm" data-act="student-back">${ic("arrowLeft", 14)} К списку учеников</button>
+          <h2 style="margin-top:10px">${esc(studentCardName(student))}</h2>
+          <p>${esc([classLabels(c.classes), status].filter((x) => x && x !== "—").join(" · ") || "Карточка обучающегося")}</p>
+        </div>
+      </div>
+      <div class="panel emp-card student-card">${renderStudentCardContent(c)}</div>
+    `;
   }
 
   function employeeAddress(p) {
@@ -3351,8 +3526,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       (state.teachersRows || []).find((t) => t.id === profileId) ||
       (state.teachersAll || []).find((t) => t.id === profileId);
     if (!row) return;
-    state.modal = {
-      kind: "employee",
+    state.modal = null;
+    state.employeeCard = {
       employeeId: profileId,
       employee: row,
       profile: null,
@@ -3361,11 +3536,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       subjects: null,
       loading: true,
       error: null,
-      title: "Карточка работника",
-      sub: [row.name, row.position].filter(Boolean).join(" · "),
-      cancelLabel: "Закрыть",
     };
-    renderModal();
+    if (state.view !== "teachers") {
+      state.view = "teachers";
+      renderSidebar();
+    }
+    renderMain();
+    shadow.getElementById("main")?.scrollTo?.({ top: 0 });
     const safe = async (path) => {
       try {
         return await api(path);
@@ -3381,29 +3558,48 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         safe(`/education/planning/schools/${state.school.id}/classes/by_teacher/${profileId}`),
         safe(`/institution/schools/${state.school.id}/educational_school_subjects/by_teacher/${profileId}`),
       ]);
-      if (state.modal?.employeeId !== profileId) return;
-      state.modal = {
-        ...state.modal,
+      if (state.employeeCard?.employeeId !== profileId) return;
+      state.employeeCard = {
+        ...state.employeeCard,
         profile,
         work,
         classes,
         subjects,
         loading: false,
         error: profile ? null : "Не удалось загрузить личное дело работника",
-        sub: [employeeName(profile) || row.name, row.position].filter(Boolean).join(" · "),
       };
     } catch (e) {
-      if (state.modal?.employeeId !== profileId) return;
-      state.modal = {
-        ...state.modal,
+      if (state.employeeCard?.employeeId !== profileId) return;
+      state.employeeCard = {
+        ...state.employeeCard,
         loading: false,
         error: e?.message || "Не удалось загрузить карточку работника",
       };
     }
-    renderModal();
+    renderMain();
   }
 
-  function renderEmployeeModal(m) {
+  function renderEmployeeCardView() {
+    const c = state.employeeCard;
+    if (!c) return "";
+    const name = employeeName(c.profile) || c.employee?.name || "Карточка работника";
+    const workMain = c.work?.rios_work_in_education_sector_main?.rios_data || {};
+    const position = workMain.current_position_name || c.profile?.current_position || c.employee?.position || "";
+    const terminated = c.profile?.dt_termination || c.employee?.termination;
+    const status = c.profile || c.employee ? (terminated ? "Уволен" : "Работает") : "";
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <button class="btn sm" data-act="employee-back">${ic("arrowLeft", 14)} К списку работников</button>
+          <h2 style="margin-top:10px">${esc(name)}</h2>
+          <p>${esc([position, status].filter(Boolean).join(" · ") || "Карточка работника")}</p>
+        </div>
+      </div>
+      <div class="panel emp-card">${renderEmployeeCardBody(c)}</div>
+    `;
+  }
+
+  function renderEmployeeCardBody(m) {
     if (m.loading) {
       return `<div class="empty"><p class="muted" style="margin:0">Загружаем карточку…</p></div>`;
     }
@@ -3474,7 +3670,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     </div>`;
   }
 
-  function renderStudentModal(m) {
+  function renderStudentCardContent(m) {
     if (m.loadError) {
       return `<div class="empty"><p class="muted" style="margin:0">${esc(m.loadError)}</p></div>`;
     }
@@ -3563,12 +3759,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function perfTargetActive(m) {
-    return !!m && (state.modal === m || state.perf === m);
+    return !!m && (state.modal === m || state.perf === m || state.studentCard === m);
   }
 
   function renderPerfTarget(m) {
     if (state.modal === m) renderModal();
-    else if (state.perf === m) renderMain();
+    else if (state.perf === m || state.studentCard === m) renderMain();
   }
 
   async function loadStudentPerformance(m, quarter) {
@@ -5231,7 +5427,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
         <div class="panel">
           <h3>Внешний вид</h3>
-          <p class="sub">Что показывать в интерфейсе</p>
+          <p class="sub">Тема, масштаб и отображение</p>
           <div class="switch">
             <div class="txt"><b>Показывать тему урока</b><span>Тема ближайшего урока на карточке класса</span></div>
             <button class="toggle ${state.settings.showTopic !== false ? "on" : ""}" data-act="set-setting" data-key="showTopic" aria-label="Показывать тему урока"></button>
@@ -5244,14 +5440,26 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               <option value="dark" ${state.settings.theme === "dark" ? "selected" : ""}>Тёмная</option>
             </select>
           </div>
-          ${state.mobile ? `<div class="switch">
-            <div class="txt"><b>Масштаб журнала</b><span id="zoom-label">${Math.round(uiScale() * 100)}% · пинч двумя пальцами в журнале</span></div>
+          <div class="switch">
+            <div class="txt"><b>Масштаб интерфейса</b><span id="ui-scale-label">${esc(uiScaleLabelText())}</span></div>
+            <select class="select" data-act="ui-scale-preset" style="width:205px">
+              <option value="auto" ${uiScalePresetId() === "auto" ? "selected" : ""}>Авто по устройству</option>
+              ${Object.entries(UI_SCALE_PRESETS).map(([id, p]) => `<option value="${id}" ${uiScalePresetId() === id ? "selected" : ""}>${esc(p.label)} · ${Math.round(p.scale * 100)}%</option>`).join("")}
+              <option value="custom" ${uiScalePresetId() === "custom" ? "selected" : ""}>Свой масштаб</option>
+            </select>
+          </div>
+          <div class="switch">
+            <div class="txt"><b>Точная настройка</b><span>80–200%${state.mobile ? " · пинч в журнале тоже меняет масштаб" : ""}</span></div>
             <div style="display:flex;gap:6px;align-items:center">
               <button class="btn sm" data-act="zoom-out" aria-label="Уменьшить масштаб">−</button>
-              <button class="btn sm" data-act="zoom-reset">100%</button>
+              <label class="scale-value" title="Введите масштаб от 80 до 200%">
+                <input id="ui-scale-current" data-act="ui-scale-current" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${Math.round(uiScale() * 100)}" aria-label="Текущий масштаб в процентах">
+                <span>%</span>
+              </label>
               <button class="btn sm" data-act="zoom-in" aria-label="Увеличить масштаб">+</button>
+              <button class="btn sm" data-act="zoom-reset">Сбросить</button>
             </div>
-          </div>` : ""}
+          </div>
         </div>
 
         ${MOBILE_SHELL ? "" : `<div class="panel" id="updates-panel">
@@ -5318,12 +5526,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     let html = "";
     if (state.modal) {
       const m = state.modal;
-      const cardModal = m.kind === "student" || m.kind === "employee";
       html += `<div class="modal-back" data-act="modal-close"></div>
-        <div class="modal${cardModal ? " modal-card" : ""}" role="dialog" aria-modal="true">
+        <div class="modal" role="dialog" aria-modal="true">
           <h3>${esc(m.title || "")}</h3>
           ${m.sub ? `<p class="sub">${esc(m.sub)}</p>` : ""}
-          ${m.kind === "student" ? renderStudentModal(m) : m.kind === "employee" ? renderEmployeeModal(m) : m.body || ""}
+          ${m.body || ""}
           <div class="actions">
             <button class="btn" data-act="modal-close">${esc(m.cancelLabel || "Отмена")}</button>
             ${m.onOk ? `<button class="btn ${m.danger ? "danger" : "primary"}" data-act="modal-ok">${esc(m.okLabel || "Сохранить")}</button>` : ""}
@@ -5389,6 +5596,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("change", onShellChange);
     shadow.addEventListener("input", onShellInput);
     shadow.addEventListener("keydown", onRolePasswordKey);
+    window.addEventListener("resize", () => {
+      clearTimeout(uiScaleResizeTimer);
+      uiScaleResizeTimer = setTimeout(() => syncAutoUiScale(true), 180);
+    });
+    shadow.addEventListener("focusin", (e) => {
+      if (e.target?.id === "ui-scale-current") e.target.select();
+    });
+    shadow.addEventListener("keydown", (e) => {
+      if (e.target?.id === "ui-scale-current" && e.key === "Enter") {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
     shadow.addEventListener("touchstart", onPinchStart, { passive: false });
     shadow.addEventListener("touchmove", onPinchMove, { passive: false });
     shadow.addEventListener("touchend", onPinchEnd, { passive: true });
@@ -5450,13 +5670,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         applyJournalOnly(!state.journalOnly);
         break;
       case "zoom-in":
-        applyUiScale(uiScale() + 0.1);
+        stepUiScale(1);
         break;
       case "zoom-out":
-        applyUiScale(uiScale() - 0.1);
+        stepUiScale(-1);
         break;
       case "zoom-reset":
-        applyUiScale(1);
+        applyUiScale(1, true, "custom");
         break;
       case "fullscreen": {
         state.fullscreen = !state.fullscreen;
@@ -5653,8 +5873,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "open-student":
         openStudentCard(el.dataset.id);
         break;
+      case "student-back":
+        state.studentCard = null;
+        renderMain();
+        break;
       case "employee-card":
         openEmployeeCard(el.dataset.id);
+        break;
+      case "employee-back":
+        state.employeeCard = null;
+        renderMain();
         break;
       case "open-student-perf":
         openStudentPerformance(el.dataset.id);
@@ -5663,11 +5891,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         refreshStudentPerformance();
         break;
       case "student-tab": {
-        const m = state.modal;
-        if (m?.kind !== "student" || !m.student) break;
+        const m = state.studentCard;
+        if (!m?.student) break;
         m.tab = el.dataset.tab === "perf" ? "perf" : "info";
         if (m.tab === "perf") loadStudentPerformance(m, m.quarter);
-        else renderModal();
+        else renderMain();
         break;
       }
       case "student-quarter": {
@@ -5675,8 +5903,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           loadStudentPerformance(state.perf, el.dataset.quarter || el.value || state.perf.quarter);
           break;
         }
-        const m = state.modal;
-        if (m?.kind !== "student") break;
+        const m = state.studentCard;
+        if (!m?.student) break;
         loadStudentPerformance(m, el.dataset.quarter || el.value || m.quarter);
         break;
       }
@@ -5891,13 +6119,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       renderTopbar();
       renderMain();
     }
+    if (el.dataset.act === "ui-scale-preset") {
+      applyUiScalePreset(el.value);
+    }
+    if (el.dataset.act === "ui-scale-current") {
+      const value = Number(el.value);
+      if (!el.value || !Number.isFinite(value)) {
+        el.value = String(Math.round(uiScale() * 100));
+        return;
+      }
+      applyUiScale(value / 100, true, "custom");
+      el.value = String(Math.round(uiScale() * 100));
+    }
     if (el.dataset.act === "student-quarter") {
       if (state.view === "student-perf" && state.perf) {
         loadStudentPerformance(state.perf, el.value);
         return;
       }
-      const m = state.modal;
-      if (m?.kind === "student" && m.tab === "perf") loadStudentPerformance(m, el.value);
+      const m = state.studentCard;
+      if (m?.student && m.tab === "perf") loadStudentPerformance(m, el.value);
     }
     if (el.dataset.act === "role-class" && state.rolesUnlocked) {
       runRoleTask(() => saveLocalRoles({ classId: el.value, classTeacher: true }));
@@ -5968,6 +6208,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         }
         head.style.display = show ? "" : "none";
       });
+    }
+    if (el.dataset.act === "ui-scale-current") {
+      el.value = el.value.replace(/\D/g, "").slice(0, 3);
+      return;
     }
     if (el.dataset.act === "students-search") {
       state.studentsSearch = el.value;
@@ -6707,6 +6951,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     await loadAudit();
     mount();
     hookEvents();
+    syncAutoUiScale(false);
     initUpdateCheck();
     const fab = shadow.querySelector("#fab");
     if (fab) fab.classList.toggle("live", !!token());
