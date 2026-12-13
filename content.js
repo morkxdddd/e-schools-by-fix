@@ -1,5 +1,5 @@
 /* ============================================================================
-   Электронная школа+ — быстрый журнал для учителя
+   Электронный журнал+ — быстрый журнал для учителя
    Расширение Chrome (MV3). Работает поверх staff.e-schools.by в Shadow DOM.
    Данные школы не отправляет на сторонние серверы. Пароль от сайта не хранит;
    локальный пароль для управления ролями хранится только как PBKDF2-хэш.
@@ -33,7 +33,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.17.3";
+    return "1.17.6";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -289,10 +289,14 @@
 
   function setUiScaleVars(app, z = uiScale()) {
     if (!app) return;
-    app.style.setProperty("--ui-zoom", String(z));
-    app.style.setProperty("--ui-zoom-inv", String(1 / z));
-    // Journal cells no longer multiply their own sizes: the whole app is scaled.
-    app.style.setProperty("--journal-scale", "1");
+    // Dialogs live outside .app, so the zoom variables go on the shell too.
+    const targets = [app, shadow?.getElementById("shell")].filter(Boolean);
+    for (const el of targets) {
+      el.style.setProperty("--ui-zoom", String(z));
+      el.style.setProperty("--ui-zoom-inv", String(1 / z));
+      // Journal cells no longer multiply their own sizes: the whole app is scaled.
+      el.style.setProperty("--journal-scale", "1");
+    }
   }
 
   function uiScaleLabelText() {
@@ -821,9 +825,9 @@ button { cursor: pointer; }
   box-shadow: 0 10px 28px rgba(76, 127, 217, .38), 0 2px 6px rgba(20, 18, 60, .18);
   transition: transform .16s ease, box-shadow .16s ease;
 }
-.fab:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 34px rgba(70, 55, 220, .46); }
+.fab:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 14px 34px rgba(63, 114, 201, .46); }
 .fab span { font-weight: 800; font-size: 16px; letter-spacing: -.5px; }
-.fab .fab-dot { position: absolute; top: 10px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: #34d399; border: 2px solid #6d5cff; display: none; }
+.fab .fab-dot { position: absolute; top: 10px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: #34d399; border: 2px solid #3f72c9; display: none; }
 .fab.live .fab-dot { display: block; }
 .fab.mobile {
   left: 50%; right: auto; bottom: max(18px, env(safe-area-inset-bottom));
@@ -884,24 +888,24 @@ button { cursor: pointer; }
 
 /* Light theme */
 [data-theme="light"] {
-  --bg: #f6f7fb; --surface: #ffffff; --surface2: #f9fafc; --text: #161827; --muted: #6c7185;
-  --line: #e7e9f2; --line2: #eff1f7; --hover: #f3f4fa; --primary: #5b4bff; --primary2: #7c5cff;
-  --primary-soft: #eeecff; --primary-text: #4a3aeb; --success: #0f9d6b; --success-soft: #e6f7ef;
+  --bg: #f5f7fa; --surface: #ffffff; --surface2: #f8fafc; --text: #152033; --muted: #67758a;
+  --line: #e4eaf1; --line2: #eef2f7; --hover: #f1f5f9; --primary: #3f72c9; --primary2: #2f62b3;
+  --primary-soft: #eaf1fc; --primary-text: #2b5aa8; --success: #0f9d6b; --success-soft: #e6f7ef;
   --warning: #c4790a; --warning-soft: #fff4e0; --danger: #d64545; --danger-soft: #fdecec;
-  --shadow: 0 1px 2px rgba(20, 24, 50, .04), 0 8px 24px rgba(20, 24, 50, .06);
-  --shadow-lg: 0 24px 60px rgba(20, 24, 50, .18);
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 8px 24px rgba(16, 24, 40, .06);
+  --shadow-lg: 0 24px 60px rgba(16, 24, 40, .18);
   --mark-great-bg: #e4f7ee; --mark-great-fg: #0b7a52;
   --mark-good-bg: #e8efff; --mark-good-fg: #2957c9;
   --mark-mid-bg: #fff3e2; --mark-mid-fg: #a86408;
   --mark-low-bg: #fdeaea; --mark-low-fg: #b63b3b;
-  --mark-symbol-bg: #f0ecff; --mark-symbol-fg: #5d43cf;
+  --mark-symbol-bg: #edf1f7; --mark-symbol-fg: #4b5c73;
   --mark-abs-bg: #eef0f5; --mark-abs-fg: #656b7e;
 }
 /* Dark theme */
 [data-theme="dark"] {
-  --bg: #0f1118; --surface: #161923; --surface2: #1b1f2b; --text: #e9ebf3; --muted: #9aa1b5;
-  --line: #262b39; --line2: #202532; --hover: #1d2230; --primary: #8b7bff; --primary2: #a78bfa;
-  --primary-soft: #262347; --primary-text: #b7acff; --success: #34d399; --success-soft: #123227;
+  --bg: #0e141d; --surface: #151d29; --surface2: #1a2431; --text: #e8eef6; --muted: #94a3b8;
+  --line: #263343; --line2: #202c3a; --hover: #1c2837; --primary: #3f72c9; --primary2: #2f62b3;
+  --primary-soft: #1a2b44; --primary-text: #a9c8ff; --success: #34d399; --success-soft: #123227;
   --warning: #fbbf24; --warning-soft: #33270f; --danger: #f87171; --danger-soft: #361a1d;
   --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.28);
   --shadow-lg: 0 24px 60px rgba(0,0,0,.55);
@@ -909,7 +913,7 @@ button { cursor: pointer; }
   --mark-good-bg: #17284f; --mark-good-fg: #8fb4ff;
   --mark-mid-bg: #3a2a0f; --mark-mid-fg: #f7c46c;
   --mark-low-bg: #3b1a1e; --mark-low-fg: #fca5a5;
-  --mark-symbol-bg: #2a2350; --mark-symbol-fg: #c4b5fd;
+  --mark-symbol-bg: #252d3b; --mark-symbol-fg: #b8c4d6;
   --mark-abs-bg: #232838; --mark-abs-fg: #a7aebf;
 }
 
@@ -1026,7 +1030,7 @@ button { cursor: pointer; }
 }
 .btn:hover { background: var(--hover); }
 .btn:active { transform: translateY(1px); }
-.btn.primary { background: linear-gradient(135deg, var(--primary), var(--primary2)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(91, 75, 255, .24); }
+.btn.primary { background: linear-gradient(135deg, var(--primary), var(--primary2)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(63, 114, 201, .24); }
 .btn.primary:hover { filter: brightness(1.04); }
 .btn.ghost { background: transparent; }
 .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, var(--line)); background: var(--danger-soft); }
@@ -1189,13 +1193,43 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .modal-back { position: fixed; inset: 0; z-index: 45; background: rgba(10, 12, 22, .5); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; pointer-events: auto; }
 .modal {
   position: fixed; inset: 0; margin: auto; z-index: 46; height: fit-content; pointer-events: auto;
-  width: min(600px, 94vw); max-height: 88vh; overflow: auto; background: var(--surface); color: var(--text);
+  width: min(calc(600px * var(--ui-zoom-inv, 1)), calc(94vw * var(--ui-zoom-inv, 1)));
+  max-height: calc(88vh * var(--ui-zoom-inv, 1));
+  overflow: auto; background: var(--surface); color: var(--text);
   border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow-lg); padding: 20px;
-  animation: slideUp .16s ease;
+  transform: scale(var(--ui-zoom, 1)); transform-origin: center center;
+  animation: modalIn .16s ease;
+}
+@keyframes modalIn {
+  from { opacity: 0; transform: scale(var(--ui-zoom, 1)) translateY(10px); }
+  to { opacity: 1; transform: scale(var(--ui-zoom, 1)); }
 }
 .modal h3 { margin: 0 0 4px; font-size: 17px; letter-spacing: -.3px; }
 .modal p.sub { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
-.modal.modal-card { width: calc(100vw - 40px); max-height: calc(100vh - 40px); padding: 30px 34px; }
+.modal.modal-wide {
+  width: min(calc(880px * var(--ui-zoom-inv, 1)), calc(94vw * var(--ui-zoom-inv, 1)));
+}
+.bulk-plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; margin-top: 2px; }
+.bulk-plan-editor .field { margin-top: 0; }
+.bulk-plan-editor .sub { margin: 8px 0 0; }
+.bulk-dates-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; font-weight: 700; }
+.bulk-line-hint { min-height: 30px; padding: 7px 9px; border-radius: 8px; background: var(--primary-soft); color: var(--primary-text); font-size: 11.5px; line-height: 1.35; margin-bottom: 7px; }
+.bulk-dates { border: 1px solid var(--line); border-radius: 9px; background: var(--surface2); overflow: auto; max-height: 270px; }
+.bulk-date-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 7px; padding: 5px 8px; border-bottom: 1px solid var(--line2); font-size: 11.5px; line-height: 1.3; }
+.bulk-date-row:last-child { border-bottom: 0; }
+.bulk-date-row .n { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.bulk-date-row .d { white-space: nowrap; }
+.bulk-date-row .w { color: var(--muted); font-size: 10.5px; margin-left: 3px; }
+.bulk-date-row .num { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bulk-date-row.active { background: var(--primary-soft); }
+.bulk-date-row.active .n, .bulk-date-row.active .d, .bulk-date-row.active .num, .bulk-date-row.active .w { color: var(--primary-text); }
+.bulk-date-row.active .d { font-weight: 700; }
+.bulk-dates-empty { padding: 12px 10px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.modal.modal-card {
+  width: calc(100vw * var(--ui-zoom-inv, 1) - 40px);
+  max-height: calc(100vh * var(--ui-zoom-inv, 1) - 40px);
+  padding: 30px 34px;
+}
 .modal.modal-card h3 { font-size: 22px; margin-bottom: 6px; }
 .modal.modal-card p.sub { font-size: 14px; margin-bottom: 20px; }
 .modal-card .modal-tabs { margin-bottom: 20px; }
@@ -1230,12 +1264,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
 .drawer-back { position: fixed; inset: 0; z-index: 42; background: rgba(10, 12, 22, .32); pointer-events: auto; }
 .drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92vw); z-index: 43;
+  position: fixed; top: 0; right: 0; bottom: auto; z-index: 43;
+  width: min(calc(440px * var(--ui-zoom-inv, 1)), calc(92vw * var(--ui-zoom-inv, 1)));
+  height: calc(100% * var(--ui-zoom-inv, 1));
   background: var(--surface); color: var(--text); border-left: 1px solid var(--line);
   box-shadow: -20px 0 50px rgba(10, 12, 22, .18); display: flex; flex-direction: column;
+  transform: scale(var(--ui-zoom, 1)); transform-origin: top right;
   animation: drawerIn .18s ease; pointer-events: auto;
 }
-@keyframes drawerIn { from { transform: translateX(24px); opacity: .6 } to { transform: none; opacity: 1 } }
+@keyframes drawerIn {
+  from { transform: scale(var(--ui-zoom, 1)) translateX(24px); opacity: .6 }
+  to { transform: scale(var(--ui-zoom, 1)); opacity: 1 }
+}
 .drawer header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .drawer header h3 { margin: 0; font-size: 15px; letter-spacing: -.2px; }
 .drawer header .sub { color: var(--muted); font-size: 11px; }
@@ -1467,8 +1507,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .emp-card { padding: 14px; }
 .app.mobile .emp-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
 @media (max-width: 700px) {
-  .app-mobile .modal { width: 100vw; max-height: 100vh; border-radius: 0; padding: 16px; }
-  .app-mobile .drawer { width: 100vw; }
+  .bulk-plan-grid { grid-template-columns: 1fr; gap: 10px; }
+  .bulk-dates { max-height: 150px; }
+  .app-mobile .modal { width: calc(100vw * var(--ui-zoom-inv, 1)); max-height: calc(100vh * var(--ui-zoom-inv, 1)); border-radius: 0; padding: 16px; }
+  .app-mobile .drawer { width: calc(100vw * var(--ui-zoom-inv, 1)); }
   .app-mobile .modal .actions { flex-wrap: wrap; }
   .app-mobile .modal-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
   .emp-card { padding: 14px; }
@@ -1574,7 +1616,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>${CSS}</style>
-      <button class="fab" id="fab" title="Электронная школа+ (Alt+E)" aria-label="Открыть Электронную школу+">
+      <button class="fab" id="fab" title="Электронный журнал+ (Alt+E)" aria-label="Открыть Электронный журнал+">
         ${capSvg(38)}<i class="fab-dot"></i>
       </button>
       <div id="shell"></div>
@@ -1614,7 +1656,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     document.body.style.overflow = "hidden";
     shell.innerHTML = `
       <div class="overlay${state.fullscreen ? " fullscreen" : ""}${state.mobile ? " mobile" : ""}${state.journalOnly ? " journal-only" : ""}" id="overlay">
-        <div class="app${state.fullscreen ? " fullscreen" : ""}${state.mobile ? " mobile" : ""}${state.journalOnly ? " journal-only" : ""}" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронная школа+">
+        <div class="app${state.fullscreen ? " fullscreen" : ""}${state.mobile ? " mobile" : ""}${state.journalOnly ? " journal-only" : ""}" data-theme="${themeValue()}" role="dialog" aria-modal="true" aria-label="Электронный журнал+">
           <header class="topbar" id="topbar"></header>
           <aside class="sidebar" id="sidebar"></aside>
           <div class="nav-backdrop" data-act="nav-close"></div>
@@ -1835,7 +1877,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       : "?";
     const auth = !!token();
     const drawerBrand = state.fullscreen || state.mobile;
-    const brandTitle = state.mobile ? "ЭШ+" : "Электронная школа+";
+    const brandTitle = state.mobile ? "ЭЖ+" : "Электронный журнал+";
     shadow.getElementById("topbar").innerHTML = `
       ${drawerBrand
         ? `<button type="button" class="brand brand-btn" data-act="nav" title="Разделы журнала" aria-expanded="${state.navOpen}">${state.mobile ? `<span class="menu-ic">${ic("menu", 18)}</span>` : ""}<span class="logo">${capSvg(34)}</span><span class="brand-text"><b>${brandTitle}</b><small>${esc(state.school?.label || "быстрый журнал учителя")}</small></span></button>`
@@ -5527,7 +5569,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.modal) {
       const m = state.modal;
       html += `<div class="modal-back" data-act="modal-close"></div>
-        <div class="modal" role="dialog" aria-modal="true">
+        <div class="modal${m.wide ? " modal-wide" : ""}" role="dialog" aria-modal="true">
           <h3>${esc(m.title || "")}</h3>
           ${m.sub ? `<p class="sub">${esc(m.sub)}</p>` : ""}
           ${m.body || ""}
@@ -5608,6 +5650,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         e.preventDefault();
         e.target.blur();
       }
+      // In the bulk plan editor Tab separates the topic and homework columns
+      // instead of jumping to the next control.
+      if (e.key === "Tab" && !e.shiftKey && e.target?.id === "bulk-text") {
+        e.preventDefault();
+        const el = e.target;
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? start;
+        el.setRangeText("\t", start, end, "end");
+      }
+    });
+    shadow.addEventListener("keyup", (e) => {
+      if (e.target?.id === "bulk-text") syncBulkPlanActiveLine(e.target);
+    });
+    shadow.addEventListener("click", (e) => {
+      if (e.target?.id === "bulk-text") syncBulkPlanActiveLine(e.target);
     });
     shadow.addEventListener("touchstart", onPinchStart, { passive: false });
     shadow.addEventListener("touchmove", onPinchMove, { passive: false });
@@ -6122,6 +6179,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (el.dataset.act === "ui-scale-preset") {
       applyUiScalePreset(el.value);
     }
+    if (el.dataset.act === "bulk-mode") {
+      const dates = shadow.getElementById("bulk-dates");
+      if (dates) dates.innerHTML = bulkPlanDatesMarkup(el.value);
+      const text = shadow.getElementById("bulk-text");
+      if (text) syncBulkPlanActiveLine(text);
+      return;
+    }
     if (el.dataset.act === "ui-scale-current") {
       const value = Number(el.value);
       if (!el.value || !Number.isFinite(value)) {
@@ -6187,6 +6251,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function onShellInput(e) {
     const el = e.target.closest("[data-act]");
     if (!el) return;
+    if (el.dataset.act === "bulk-text") {
+      syncBulkPlanActiveLine(el);
+      return;
+    }
     if (el.dataset.act === "search") {
       state.search = el.value;
       state.sel.clear();
@@ -6635,26 +6703,91 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderMain();
   }
 
+  function bulkPlanTargets(mode) {
+    return (state.planLessons || []).filter((l) =>
+      mode === "all" ? true : !((state.lessonChanges.get(l.uuid)?.topic ?? l.topic) || "")
+    );
+  }
+
+  function bulkPlanHintText(targets, line) {
+    if (!targets.length) return "Для выбранного режима нет уроков";
+    const l = targets[line];
+    if (!l) return `Строка ${line + 1}: для неё нет урока — строка не применится`;
+    return `Строка ${line + 1} → ${fmtDate(l.start_ts)}, ${weekday(l.start_ts)} · №${l.number ?? "—"}`;
+  }
+
+  function bulkPlanDatesMarkup(mode) {
+    const targets = bulkPlanTargets(mode);
+    if (!targets.length) {
+      return `<div class="bulk-dates-empty">${
+        mode === "all"
+          ? "В этой четверти нет уроков."
+          : "Нет уроков без темы — выберите «Все уроки по порядку»."
+      }</div>`;
+    }
+    return targets.map((l, i) => `
+      <div class="bulk-date-row" data-line="${i}" data-date="${fmtDate(l.start_ts)}" data-week="${weekday(l.start_ts)}" data-num="${esc(String(l.number ?? "—"))}">
+        <span class="n">${i + 1}</span>
+        <span class="d">${fmtDate(l.start_ts)} <span class="w">${weekday(l.start_ts)}</span></span>
+        <span class="num">№${esc(String(l.number ?? "—"))}</span>
+      </div>`).join("");
+  }
+
+  function syncBulkPlanActiveLine(textarea) {
+    const box = shadow.getElementById("bulk-dates");
+    const hint = shadow.getElementById("bulk-line-hint");
+    if (!box) return;
+    const pos = textarea.selectionStart ?? textarea.value.length;
+    const line = textarea.value.slice(0, pos).split("\n").length - 1;
+    const rows = Array.from(box.querySelectorAll(".bulk-date-row"));
+    rows.forEach((row) => row.classList.toggle("active", Number(row.dataset.line) === line));
+    const row = rows.find((r) => Number(r.dataset.line) === line);
+    if (hint) {
+      hint.textContent = row
+        ? `Строка ${line + 1} → ${row.dataset.date}, ${row.dataset.week} · №${row.dataset.num}`
+        : rows.length
+          ? `Строка ${line + 1}: для неё нет урока — строка не применится`
+          : "Для выбранного режима нет уроков";
+    }
+    if (row) {
+      const rr = row.getBoundingClientRect();
+      const br = box.getBoundingClientRect();
+      if (rr.top < br.top) box.scrollTop -= br.top - rr.top + 4;
+      else if (rr.bottom > br.bottom) box.scrollTop += rr.bottom - br.bottom + 4;
+    }
+  }
+
   function openBulkPlanModal() {
     const a = state.active;
+    const targets = bulkPlanTargets("empty");
     state.modal = {
       title: "Массовое заполнение плана",
       sub: `${a?.classLabel || ""} · ${a?.subjectName || ""}. Каждая строка — один урок.`,
       okLabel: "Применить",
+      wide: true,
       body: `
         <div class="field">
           <label>К каким урокам применить</label>
-          <select class="select" id="bulk-mode" style="width:100%">
+          <select class="select" id="bulk-mode" data-act="bulk-mode" style="width:100%">
             <option value="empty">Только уроки без темы</option>
             <option value="all">Все уроки по порядку</option>
           </select>
         </div>
-        <div class="field">
-          <label>Тема урока <span class="muted">[Tab]</span> Домашнее задание</label>
-          <textarea class="inp" id="bulk-text" rows="10" placeholder="Квадратные корни и их свойства	§6: №1.401; №1.390
+        <div class="bulk-plan-grid">
+          <div class="bulk-plan-editor">
+            <div class="field">
+              <label>Тема урока <span class="muted">[Tab]</span> Домашнее задание</label>
+              <textarea class="inp" id="bulk-text" data-act="bulk-text" rows="14" placeholder="Квадратные корни и их свойства	§6: №1.401; №1.390
 Равнобедренная трапеция	§11; №150"></textarea>
+            </div>
+            <p class="sub" style="margin:8px 0 0">Строки применяются по порядку. Пустые строки пропускаются. Чтобы не менять домашнее задание, оставьте вторую колонку пустой.</p>
+          </div>
+          <div class="bulk-plan-dates">
+            <div class="bulk-dates-title">Строка → дата урока</div>
+            <div id="bulk-line-hint" class="bulk-line-hint">${esc(bulkPlanHintText(targets, 0))}</div>
+            <div id="bulk-dates" class="bulk-dates">${bulkPlanDatesMarkup("empty")}</div>
+          </div>
         </div>
-        <p class="sub" style="margin:8px 0 0">Строки применяются по порядку. Пустые строки пропускаются. Чтобы не менять домашнее задание, оставьте вторую колонку пустой.</p>
       `,
       onOk: applyBulkPlan,
     };
@@ -6665,7 +6798,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const mode = shadow.getElementById("bulk-mode")?.value || "empty";
     const text = shadow.getElementById("bulk-text")?.value || "";
     const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+$/, "")).filter((l) => l.trim());
-    const targets = state.planLessons.filter((l) => (mode === "all" ? true : !((state.lessonChanges.get(l.uuid)?.topic ?? l.topic) || "")));
+    const targets = bulkPlanTargets(mode);
     if (!lines.length) {
       toast("Вставьте хотя бы одну строку", "err");
       return;
