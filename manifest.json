@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Электронная школа+",
-  "short_name": "ЭШ+",
-  "version": "1.17.3",
+  "name": "Электронный журнал+",
+  "short_name": "ЭЖ+",
+  "version": "1.17.6",
   "description": "Удобный журнал для учителя: отметки, темы уроков и домашние задания без боли.",
   "icons": {
     "16": "icons/icon16.png",
@@ -20,7 +20,7 @@
     }
   ],
   "action": {
-    "default_title": "Электронная школа+",
+    "default_title": "Электронный журнал+",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",
