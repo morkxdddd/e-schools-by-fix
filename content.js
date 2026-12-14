@@ -37,7 +37,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.12";
+    return "1.18.15";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -1155,10 +1155,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid.keyboard tbody tr:hover td.col-student { background: var(--surface); }
 .jgrid.keyboard .cell:hover { background: transparent; }
 .jgrid.keyboard .cell:hover .plus { opacity: 0; }
-.jgrid.keyboard td.col-hot { background: var(--hover); }
-.jgrid.keyboard th.lesson.col-hot { background: var(--hover); color: var(--text); }
+.jgrid.keyboard td.col-hot { background: color-mix(in srgb, var(--primary) 7%, var(--hover)); }
+.jgrid.keyboard th.lesson.col-hot { background: color-mix(in srgb, var(--primary) 8%, var(--hover)); color: var(--text); }
 .jgrid.keyboard tbody tr.row-cursor td { background: var(--hover); }
 .jgrid.keyboard tbody tr.row-cursor td.col-student { background: var(--hover); }
+.jgrid.keyboard tbody tr:hover td.col-hot,
+.jgrid.keyboard tbody tr.row-cursor td.col-hot {
+  background: color-mix(in srgb, var(--primary) 7%, var(--hover));
+}
 .jgrid:not(.keyboard) .cell:hover {
   background: color-mix(in srgb, var(--primary) 12%, transparent);
   box-shadow: inset 0 0 0 2px var(--primary); z-index: 1;
@@ -6381,8 +6385,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       let modeChanged = false;
       if (state.keyTarget) {
         state.keyTarget = null;
+        state.sel.clear();
+        state.anchor = null;
         shadow.querySelector(".jgrid.keyboard")?.classList.remove("keyboard");
         shadow.querySelectorAll(".jgrid .cell.reticle").forEach((el) => el.classList.remove("reticle"));
+        shadow.querySelectorAll(".jgrid .cell.sel").forEach((el) => el.classList.remove("sel"));
         shadow.querySelectorAll(".jgrid tr.row-cursor").forEach((tr) => tr.classList.remove("row-cursor"));
         modeChanged = true;
       }
