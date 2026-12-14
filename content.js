@@ -27,13 +27,17 @@
   const UPDATE_REPO = "morkxdddd/e-schools-by-fix";
   const UPDATE_INTERVAL = 24 * 60 * 60 * 1000;
   const UPDATE_TIMEOUT = 8000;
+  const DRAFT_PREFIX = "esplus.draft.v1.";
+  const DRAFT_SCHEMA = 1;
+  const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000;
+  const DRAFT_DEBOUNCE = 1000;
   const APP_VERSION = (() => {
     try {
       if (typeof chrome !== "undefined" && chrome.runtime?.getManifest) {
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.17.6";
+    return "1.18.12";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -440,9 +444,11 @@
         // Do not let a stale draft be saved automatically after re-login.
         state.authError = true;
         state.authTokenFailed = t;
+        cancelDraftTimer();
         state.changes.clear();
         state.lessonChanges.clear();
         state.finalChanges.clear();
+        clearHistory();
         state.sel.clear();
         state.anchor = null;
         state.focus = null;
@@ -730,12 +736,23 @@
     lessons: [],
     planLessons: [],
     focus: null,
+    keyTarget: null,
     finalMarks: {},
     finalPeriod: "FIRST_QUARTER",
     search: "",
     changes: new Map(),
     lessonChanges: new Map(),
     finalChanges: new Map(),
+    draftInfo: null,
+    drafts: new Map(),
+    draftTimer: null,
+    draftSaving: false,
+    draftPending: false,
+    draftClearPending: false,
+    draftClearKey: "",
+    undoStack: [],
+    redoStack: [],
+    closing: false,
     saving: false,
     saveProgress: null,
     popover: null,
@@ -817,6 +834,7 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 
 .esplus-host { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; }
+#shell { font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
 .fab {
   position: fixed; right: 22px; bottom: 22px; pointer-events: auto; z-index: 2147483001;
   width: 54px; height: 54px; border-radius: 17px; border: 0;
@@ -987,6 +1005,7 @@ button { cursor: pointer; }
   background: var(--surface2); border: 1px solid var(--line); font-weight: 750; font-size: 11.5px; color: var(--primary-text);
 }
 .class-mini small { display: block; color: var(--muted); font-size: 10.5px; }
+.mini-draft { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--primary); flex: none; box-shadow: 0 0 0 3px var(--primary-soft); }
 .sidebar .foot { margin-top: auto; padding: 10px; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
 .sidebar .foot b { color: var(--text); }
 
@@ -1056,9 +1075,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   transition: transform .14s ease, box-shadow .14s ease, border-color .14s ease;
 }
 .card:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(20,24,50,.10); border-color: color-mix(in srgb, var(--primary) 28%, var(--line)); }
-.card .top { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.card .cls { font-size: 19px; font-weight: 800; letter-spacing: -.6px; color: var(--primary-text); }
-.card .subj { font-size: 12.5px; color: var(--muted); }
+.card .top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 10px; }
+.card .top > .cls { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 19px; font-weight: 800; letter-spacing: -.6px; color: var(--primary-text); }
+.card .top > .subj { flex: 1 1 90px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.card-meta { display: inline-flex; align-items: center; flex: none; flex-wrap: nowrap; gap: 6px; margin-left: auto; }
+.card-meta .pill, .card-meta .draft-tag { flex: none; white-space: nowrap; }
 .card .topic { font-size: 13px; font-weight: 600; line-height: 1.35; min-height: 35px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; color: var(--muted); font-size: 11.5px; }
 .card .go { color: var(--primary); font-weight: 650; font-size: 12px; margin-left: auto; }
@@ -1084,10 +1105,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
 .grid-wrap {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  overflow: auto; max-height: calc(100vh - 300px); box-shadow: var(--shadow);
+  overflow: auto; max-height: calc(100vh - 344px); box-shadow: var(--shadow);
 }
 .jgrid { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
-.jgrid th, .jgrid td { border-bottom: 1px solid var(--line2); padding: 0; }
+.jgrid th, .jgrid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }
+.jgrid th:last-child, .jgrid td:last-child { border-right: 0; }
 .jgrid thead th {
   position: sticky; top: 0; z-index: 3; background: var(--surface2);
   font-size: 10.5px; color: var(--muted); font-weight: 650; text-align: center;
@@ -1100,7 +1122,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid th.col-student, .jgrid td.col-student {
   position: sticky; left: 0; z-index: 4; background: var(--surface);
   min-width: 205px; max-width: 205px; text-align: left; padding: 0 12px;
-  box-shadow: 1px 0 0 var(--line);
 }
 .jgrid thead th.col-student { z-index: 6; background: var(--surface2); }
 .jgrid tbody tr:hover td { background: var(--hover); }
@@ -1111,7 +1132,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid tbody tr.inactive .cell { pointer-events: none; }
 .jgrid tbody tr.jgroup-row td {
   height: 30px; padding: 5px 12px;
-  background: var(--surface2); border-bottom: 1px solid var(--line);
+  background: var(--surface2); border-bottom: 1px solid var(--line); border-right: 0;
   text-align: left; font-size: 11.5px; font-weight: 700; color: var(--text);
 }
 .jgrid tbody tr.jgroup-row td .muted { margin-left: 8px; font-size: 10.5px; font-weight: 500; }
@@ -1130,6 +1151,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .cell.readonly { cursor: default; }
 .cell.readonly:hover { background: transparent; }
 .cell.readonly .chip { opacity: .82; }
+.jgrid.keyboard tbody tr:hover td { background: transparent; }
+.jgrid.keyboard tbody tr:hover td.col-student { background: var(--surface); }
+.jgrid.keyboard .cell:hover { background: transparent; }
+.jgrid.keyboard .cell:hover .plus { opacity: 0; }
+.jgrid.keyboard td.col-hot { background: var(--hover); }
+.jgrid.keyboard th.lesson.col-hot { background: var(--hover); color: var(--text); }
+.jgrid.keyboard tbody tr.row-cursor td { background: var(--hover); }
+.jgrid.keyboard tbody tr.row-cursor td.col-student { background: var(--hover); }
+.jgrid:not(.keyboard) .cell:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--primary); z-index: 1;
+}
+.cell.reticle, .cell.reticle:hover,
+.jgrid.keyboard .cell.reticle, .jgrid.keyboard .cell.reticle:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: inset 0 0 0 2px var(--primary); z-index: 1;
+}
 .chip {
   min-width: 28px; height: 28px; padding: 0 6px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
   font-weight: 750; font-size: 12.5px; letter-spacing: -.2px; border: 1px solid transparent;
@@ -1154,8 +1192,43 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   box-shadow: var(--shadow-lg); animation: slideUp .16s ease; z-index: 5;
 }
 .savebar .cnt { font-weight: 700; font-size: 12.5px; }
+.draft-pill {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--primary) 24%, transparent);
+  background: var(--primary-soft); color: var(--primary-text);
+  font-size: 11px; font-weight: 700; white-space: nowrap;
+}
+.draft-tag {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  background: var(--primary-soft); color: var(--primary-text);
+  font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.card .draft-tag { flex: none; }
 .savebar .grow { flex: 1; }
 .savebar .hint { color: var(--muted); font-size: 11.5px; }
+.journal-bottom {
+  position: sticky; bottom: 0; z-index: 5; margin-top: 12px;
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+}
+.journal-bottom > * { pointer-events: auto; }
+.journal-bottom .savebar { position: static; margin-top: 0; }
+.jstatus {
+  display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  color: var(--text); font-size: 12px; line-height: 1.35; box-shadow: var(--shadow);
+  min-width: 0; flex-wrap: wrap;
+}
+.jstatus-label {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px;
+  background: var(--primary-soft); color: var(--primary-text);
+  font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .04em;
+  white-space: nowrap;
+}
+.jstatus-date { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jstatus-person { font-weight: 650; overflow-wrap: anywhere; }
+.jstatus-sep { color: var(--muted); }
+.jstatus-hint { color: var(--muted); }
 
 /* Popover */
 .pop {
@@ -1351,7 +1424,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; }
 .toggle.on { background: var(--primary); }
 .toggle.on::after { transform: translateX(16px); }
-.pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 10.5px; color: var(--muted); }
+.pill { display: inline-flex; align-items: center; flex: none; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .scale-value {
   display: inline-flex; align-items: center; justify-content: center; gap: 0;
   min-width: 74px; height: 29px; padding: 0 8px; border-radius: 8px;
@@ -1474,7 +1547,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .grid-toolbar { gap: 6px; margin-bottom: 8px; }
 .app.mobile .grid-toolbar .inp { width: 100% !important; }
 .app.mobile .legend { display: none; }
-.app.mobile .grid-wrap { max-height: calc(100vh - 250px); border-radius: 12px; }
+.app.mobile .grid-wrap { max-height: calc(100vh - 294px); border-radius: 12px; }
+.app.mobile .journal-bottom { gap: 6px; margin-top: 8px; }
+.app.mobile .jstatus { min-height: 34px; padding: 7px 9px; font-size: 11.5px; border-radius: 10px; gap: 6px; }
 .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
   min-width: calc(150px * var(--journal-scale, 1));
   max-width: calc(150px * var(--journal-scale, 1));
@@ -1521,9 +1596,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .card { padding: 12px; }
 .app.mobile .card .cls { font-size: 17px; }
 .app.mobile .card .subj { font-size: 12.5px; min-width: 0; }
-.app.mobile .card .top { flex-wrap: wrap; gap: 4px 8px; }
-.app.mobile .card .top .grow { display: none; }
-.app.mobile .card .top .pill { white-space: nowrap; font-size: 10px; padding: 1px 6px; margin-left: auto; }
+.app.mobile .card .top { gap: 4px 8px; }
+.app.mobile .card .top .pill { font-size: 10px; padding: 1px 6px; }
+.app.mobile .card-meta { gap: 4px; }
 .app.mobile .card .topic { min-height: 0; }
 
 @media (min-width: 700px) {
@@ -1544,7 +1619,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     height: calc(28px * var(--journal-scale, 1));
     font-size: calc(12.5px * var(--journal-scale, 1));
   }
-  .app.mobile .grid-wrap { max-height: calc(100vh - 230px); }
+  .app.mobile .grid-wrap { max-height: calc(100vh - 274px); }
 }
 
 /* Journal-only: hide the app chrome and leave the mark grid on screen. */
@@ -1566,11 +1641,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   max-height: 100vh !important; height: 100%; border: 0; border-radius: 0;
 }
 
-.app.journal-only .main:has(.savebar) .grid-wrap { padding-bottom: 120px; }
-.app.journal-only .savebar {
-  position: fixed !important; left: 8px; right: 8px; margin: 0; z-index: 55;
+.app.journal-only .main:has(.journal-bottom) .grid-wrap { padding-bottom: 140px; }
+.app.journal-only .journal-bottom {
+  position: fixed; left: 8px; right: 8px; bottom: 8px; margin: 0; z-index: 55;
 }
-.app.journal-only .savebar:last-child { bottom: 8px; }
+.app.journal-only .journal-bottom .savebar { position: static !important; margin: 0; }
 .journal-exit {
   display: none; position: fixed; right: 12px; top: 12px; z-index: 35;
   align-items: center; gap: 6px; height: 34px; padding: 0 12px;
@@ -1586,7 +1661,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app.mobile .page-head { margin-bottom: 8px; }
   .app.mobile .page-head h2 { font-size: 17px; }
   .app.mobile .grid-toolbar { margin-bottom: 6px; }
-  .app.mobile .grid-wrap { max-height: calc(100vh - 170px); }
+  .app.mobile .grid-wrap { max-height: calc(100vh - 214px); }
   .app.mobile .cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
 `;
@@ -1635,6 +1710,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     });
 
+    window.addEventListener("beforeunload", (e) => {
+      if (!hasUnsaved()) return;
+      void saveDraftNow();
+      e.preventDefault();
+      e.returnValue = "";
+    });
+    window.addEventListener("pagehide", () => {
+      if (hasUnsaved()) void flushDraftNow();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && hasUnsaved()) void flushDraftNow();
+    });
+
     boot();
   }
 
@@ -1670,7 +1758,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     modalLayer = null;
     toastLayer = null;
     shadow.querySelector("#overlay").addEventListener("mousedown", (e) => {
-      if (e.target.id === "overlay") toggle(false);
+      if (e.target.id === "overlay") requestClose();
     });
     renderTopbar();
     renderSidebar();
@@ -1722,6 +1810,26 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.open) boot();
   }
 
+  async function requestClose() {
+    if (!state.open || state.closing) return;
+    if (!hasUnsaved()) {
+      await flushDraftNow();
+      toggle(false);
+      return;
+    }
+    state.closing = true;
+    const ok = await confirmDialog({
+      title: "Закрыть журнал?",
+      sub: "Есть несохранённые изменения. Они сохранены в черновик — при следующем открытии журнала их можно восстановить.",
+      okLabel: "Закрыть",
+      danger: false,
+    });
+    state.closing = false;
+    if (!ok) return;
+    await flushDraftNow();
+    toggle(false);
+  }
+
   function eventTarget(e) {
     return e?.composedPath?.()[0] || shadow?.activeElement || document.activeElement;
   }
@@ -1736,7 +1844,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function onGlobalKey(e) {
     if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "e" || e.key === "E" || e.key === "у" || e.key === "У" || e.code === "KeyE")) {
       e.preventDefault();
-      toggle();
+      if (state.open) requestClose();
+      else toggle(true);
       return;
     }
     if (!state.open) return;
@@ -1778,7 +1887,27 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "ы")) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (
+      mod &&
+      !e.altKey &&
+      !isTypingTarget(e) &&
+      !state.modal &&
+      !state.drawer &&
+      (e.code === "KeyZ" || e.key === "z" || e.key === "Z" || e.key === "я" || e.key === "Я")
+    ) {
+      if (e.shiftKey) {
+        if (state.redoStack.length) {
+          e.preventDefault();
+          redoDraftAction();
+        }
+      } else if (state.undoStack.length) {
+        e.preventDefault();
+        undoDraftAction();
+      }
+      return;
+    }
+    if (mod && (e.key === "s" || e.key === "ы")) {
       if (state.view === "journal" && state.changes.size) {
         e.preventDefault();
         saveJournalChanges();
@@ -1861,6 +1990,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function setHotColumn(ci) {
+    // Keyboard cursor owns the row and column highlight while arrow navigation is active.
+    if (state.keyTarget) return;
     if (state.hotCol === ci) return;
     state.hotCol = ci;
     shadow.querySelectorAll(".jgrid .col-hot").forEach((el) => el.classList.remove("col-hot"));
@@ -1898,10 +2029,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!state.open) return;
     const a = state.active;
     const list = state.assignments;
+    const draftCount = list.filter((x) => assignmentHasDraft(x)).length;
     shadow.getElementById("sidebar").innerHTML = `
       <div class="nav-label">Журнал</div>
       <button class="nav-item ${state.view === "dashboard" ? "active" : ""}" data-act="view" data-view="dashboard">${ic("grid", 16)} Обзор</button>
-      <button class="nav-item ${state.view === "journal" ? "active" : ""}" data-act="view" data-view="journal">${ic("book", 16)} Журнал</button>
+      <button class="nav-item ${state.view === "journal" ? "active" : ""}" data-act="view" data-view="journal">${ic("book", 16)} Журнал${draftCount ? `<span class="badge" title="Черновики: ${draftCount}">${draftCount}</span>` : ""}</button>
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
       <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
@@ -1915,12 +2047,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <button class="class-mini ${a && a.key === x.key ? "active" : ""}" data-act="open-assignment" data-key="${esc(x.key)}">
               <span class="class-badge">${esc(x.classLabel)}</span>
               <span><b>${esc(x.subjectName)}</b><small>${esc(x.groupName ? "группа " + x.groupName : x.hours ? x.hours + " ч/нед" : "")}</small></span>
+              ${assignmentHasDraft(x) ? `<i class="mini-draft" title="Есть черновик"></i>` : ""}
             </button>`).join("")
           : `<div class="foot" style="padding:8px 10px">${state.loading ? "Загружаем…" : "Классы не найдены"}</div>`}
       </div>
       <div class="foot">
         <b>Alt + E</b> — открыть/закрыть<br>
         <b>Ctrl + S</b> — сохранить изменения<br>
+        <b>Ctrl + Z</b> — отменить действие<br>
         Изменения сохраняются в электронный журнал.
       </div>
     `;
@@ -2378,6 +2512,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   async function loadAssignment(assignment) {
     if (!assignment) return;
+    if (state.active && hasUnsaved()) await flushDraftNow();
     state.active = assignment;
     writeSettings({ lastAssignment: assignment.key });
     state.loading = true;
@@ -2385,7 +2520,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.changes.clear();
     state.lessonChanges.clear();
     state.finalChanges.clear();
+    clearHistory();
+    state.draftInfo = null;
     state.sel.clear();
+    state.focus = null;
+    state.keyTarget = null;
     state.hover = null;
     state.hoverKey = null;
     state.hotCol = null;
@@ -2411,6 +2550,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       normalizeLessonMarks(state.lessons);
       state.planLessons = (Array.isArray(plan) ? plan : []).slice().sort((a, b) => a.start_ts - b.start_ts);
       state.finalMarks = finals && typeof finals === "object" ? finals : {};
+      await restoreDraft(assignment);
       state.loading = false;
       renderSidebar();
       renderMain();
@@ -2586,8 +2726,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="top">
           <span class="cls">${esc(a.classLabel)}</span>
           <span class="subj">${esc(a.subjectName)}</span>
-          <span class="grow"></span>
-          <span class="pill">${esc(a.hours ? a.hours + " ч/нед" : a.groupName || "класс")}</span>
+          <span class="card-meta">
+            <span class="pill">${esc(a.hours ? a.hours + " ч/нед" : a.groupName || "класс")}</span>
+            ${draftBadge(a)}
+          </span>
         </div>
         ${showTopic ? `<div class="topic">${topic}</div>` : ""}
         <div class="bottom">
@@ -2630,8 +2772,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <span class="accent" style="opacity:.35"></span>
         <div class="top">
           <span class="cls">${esc(cls.label)}</span>
-          <span class="grow"></span>
-          <span class="pill">${cls.amount || "—"} уч.</span>
+          <span class="card-meta">
+            <span class="pill">${cls.amount || "—"} уч.</span>
+          </span>
         </div>
         <div class="topic">${subjectCount} ${plural(subjectCount, "предмет", "предмета", "предметов")}</div>
         <div class="bottom">
@@ -2669,8 +2812,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <span class="accent" style="opacity:.35"></span>
         <div class="top">
           <span class="cls" style="font-size:15px">${esc(a.subjectName)}</span>
-          <span class="grow"></span>
-          <span class="pill">${esc(meta)}</span>
+          <span class="card-meta">
+            <span class="pill">${esc(meta)}</span>
+            ${draftBadge(a)}
+          </span>
         </div>
         <div class="subj">${esc(a.teacherName || "Учитель не указан")}</div>
         <div class="bottom">
@@ -3911,6 +4056,467 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return state.changes.size + state.lessonChanges.size + state.finalChanges.size > 0;
   }
 
+  function draftMapCount() {
+    return state.changes.size + state.lessonChanges.size + state.finalChanges.size;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Undo / Redo для несохранённых изменений                            */
+  /* ------------------------------------------------------------------ */
+
+  function historySnapshot() {
+    return {
+      changes: new Map(state.changes),
+      lessonChanges: new Map(state.lessonChanges),
+      finalChanges: new Map(state.finalChanges),
+    };
+  }
+
+  function historySnapshotSignature(snapshot) {
+    const sortEntries = (map) => [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const changes = sortEntries(snapshot.changes).map(([key, ch]) => [
+      key,
+      ch.mark ?? null,
+      ch.kind ?? null,
+      ch.type ?? null,
+      ch.comment ?? "",
+      !!ch.delete,
+    ]);
+    const lessons = sortEntries(snapshot.lessonChanges).map(([key, fields]) => [
+      key,
+      fields && typeof fields === "object"
+        ? Object.keys(fields).sort().map((field) => [field, fields[field] ?? null])
+        : fields ?? null,
+    ]);
+    const finals = sortEntries(snapshot.finalChanges).map(([key, ch]) => [
+      key,
+      ch.mark ?? null,
+      ch.kind ?? null,
+      !!ch.delete,
+    ]);
+    return JSON.stringify({ changes, lessons, finals });
+  }
+
+  function clearHistory() {
+    state.undoStack.length = 0;
+    state.redoStack.length = 0;
+  }
+
+  function withHistory(label, fn) {
+    const before = historySnapshot();
+    const beforeSig = historySnapshotSignature(before);
+    fn();
+    const afterSig = historySnapshotSignature(historySnapshot());
+    if (afterSig === beforeSig) return;
+    state.undoStack.push({ label, snapshot: before });
+    if (state.undoStack.length > 50) state.undoStack.shift();
+    state.redoStack.length = 0;
+  }
+
+  function restoreHistorySnapshot(snapshot) {
+    state.changes = new Map(snapshot.changes);
+    state.lessonChanges = new Map(snapshot.lessonChanges);
+    state.finalChanges = new Map(snapshot.finalChanges);
+    state.popover = null;
+    renderPopover();
+    state.sel.clear();
+    state.anchor = null;
+    state.focus = null;
+    state.keyTarget = null;
+    state.hover = null;
+    state.hoverKey = null;
+    state.hotCol = null;
+    syncDraftAfterClear();
+    renderSidebar();
+    renderMain();
+  }
+
+  function undoDraftAction() {
+    if (!state.undoStack.length) return;
+    const entry = state.undoStack.pop();
+    state.redoStack.push({ label: entry.label, snapshot: historySnapshot() });
+    restoreHistorySnapshot(entry.snapshot);
+    toast(`Отменено: ${entry.label}`);
+  }
+
+  function redoDraftAction() {
+    if (!state.redoStack.length) return;
+    const entry = state.redoStack.pop();
+    state.undoStack.push({ label: entry.label, snapshot: historySnapshot() });
+    restoreHistorySnapshot(entry.snapshot);
+    toast(`Повторено: ${entry.label}`);
+  }
+
+  function markHistoryLabel(mark, student) {
+    const name = student ? fullName(student) : "ученик";
+    return mark ? `отметка ${mark}, ${name}` : `очистка отметки, ${name}`;
+  }
+
+  function finalHistoryLabel(studentId, mark) {
+    const student = (state.students || []).find((s) => s.id === studentId);
+    const name = student ? fullName(student) : "ученик";
+    return mark ? `итоговая ${mark}, ${name}` : `очистка итоговой, ${name}`;
+  }
+
+  function draftTimestampLabel(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    return `${fmtDate(d.getTime())}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function draftCountRecord(record) {
+    return (
+      (Array.isArray(record?.changes) ? record.changes.length : 0) +
+      (Array.isArray(record?.lessons) ? record.lessons.length : 0) +
+      (Array.isArray(record?.finals) ? record.finals.length : 0)
+    );
+  }
+
+  function draftMetaFor(assignment) {
+    if (!assignment) return null;
+    const key = assignmentDraftKey(assignment);
+    if (state.draftInfo?.key === key && draftMapCount() > 0) {
+      return { ...state.draftInfo, count: draftMapCount() };
+    }
+    return state.drafts.get(key) || null;
+  }
+
+  function assignmentHasDraft(assignment) {
+    return !!draftMetaFor(assignment);
+  }
+
+  function draftMetaTitle(meta) {
+    if (!meta) return "";
+    if (meta.pending) return "Черновик сохраняется автоматически";
+    const count = Number(meta.count) || 0;
+    const changes = count ? ` · ${count} ${plural(count, "изменение", "изменения", "изменений")}` : "";
+    return `Черновик от ${draftTimestampLabel(meta.savedAt)}${changes}`;
+  }
+
+  function draftBadge(assignment) {
+    const meta = draftMetaFor(assignment);
+    if (!meta) return "";
+    return `<span class="draft-tag" title="${esc(draftMetaTitle(meta))}">Черновик</span>`;
+  }
+
+  function assignmentDraftKey(assignment) {
+    const a = assignment || state.active;
+    if (!a) return "";
+    return `${DRAFT_PREFIX}${[
+      state.school?.id || "",
+      a.classId || "",
+      a.subjectUuid || a.subjectId || "",
+      a.subjectType || "",
+      state.quarter || "",
+      a.groupId || "",
+    ].join(":")}`;
+  }
+
+  function cancelDraftTimer() {
+    if (state.draftTimer) {
+      clearTimeout(state.draftTimer);
+      state.draftTimer = null;
+    }
+  }
+
+  async function draftStoreGet(key) {
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        const data = await chrome.storage.local.get(key);
+        return data?.[key] || null;
+      }
+      return JSON.parse(localStorage.getItem(key) || "null");
+    } catch {
+      return null;
+    }
+  }
+
+  async function draftStoreSet(key, value) {
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        await chrome.storage.local.set({ [key]: value });
+      } else {
+        localStorage.setItem(key, JSON.stringify(value));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function draftStoreRemove(key) {
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        await chrome.storage.local.remove(key);
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch {}
+  }
+
+  function serializeDraft() {
+    const a = state.active;
+    if (!a) return null;
+    const changes = [...state.changes.entries()].map(([key, ch]) => ({
+      key,
+      lessonId: ch.lesson?.uuid || "",
+      studentId: ch.student?.id || "",
+      mark: ch.mark ?? null,
+      kind: ch.kind ?? null,
+      type: ch.type ?? null,
+      comment: ch.comment || "",
+      delete: !!ch.delete,
+    })).filter((x) => x.lessonId && x.studentId);
+    const lessons = [...state.lessonChanges.entries()].map(([lessonId, fields]) => ({ lessonId, fields }));
+    const finals = [...state.finalChanges.entries()].map(([key, ch]) => ({
+      key,
+      studentId: ch.studentId || "",
+      period: ch.period || "",
+      mark: ch.mark ?? null,
+      kind: ch.kind ?? null,
+      delete: !!ch.delete,
+    })).filter((x) => x.studentId && x.period);
+    if (!changes.length && !lessons.length && !finals.length) return null;
+    return {
+      schema: DRAFT_SCHEMA,
+      savedAt: Date.now(),
+      classId: a.classId || "",
+      subjectUuid: a.subjectUuid || a.subjectId || "",
+      subjectType: a.subjectType || "",
+      quarter: state.quarter || "",
+      groupId: a.groupId || "",
+      label: [a.classLabel, a.subjectName].filter(Boolean).join(" · "),
+      changes,
+      lessons,
+      finals,
+    };
+  }
+
+  function scheduleDraftSave(delay = DRAFT_DEBOUNCE) {
+    if (!state.active || state.authError) return;
+    if (!draftMapCount()) {
+      cancelDraftTimer();
+      void clearActiveDraft();
+      return;
+    }
+    state.draftClearPending = false;
+    state.draftClearKey = "";
+    state.draftInfo = {
+      savedAt: Date.now(),
+      count: draftMapCount(),
+      key: assignmentDraftKey(state.active),
+      pending: true,
+    };
+    cancelDraftTimer();
+    state.draftTimer = setTimeout(() => {
+      state.draftTimer = null;
+      void saveDraftNow();
+    }, Math.max(0, delay));
+  }
+
+  async function saveDraftNow() {
+    if (!state.active || state.authError) return;
+    if (state.draftSaving) {
+      state.draftPending = true;
+      return;
+    }
+    const key = assignmentDraftKey(state.active);
+    const record = serializeDraft();
+    state.draftSaving = true;
+    try {
+      if (!record) {
+        await draftStoreRemove(key);
+        state.drafts.delete(key);
+        state.draftInfo = null;
+      } else {
+        const ok = await draftStoreSet(key, record);
+        if (ok) {
+          const count = draftMapCount();
+          state.draftInfo = {
+            savedAt: record.savedAt,
+            count,
+            key,
+            pending: false,
+          };
+          state.drafts.set(key, { savedAt: record.savedAt, count });
+        }
+      }
+    } finally {
+      state.draftSaving = false;
+      if (state.draftClearPending && state.draftClearKey === key) {
+        state.draftClearPending = false;
+        state.draftClearKey = "";
+        await draftStoreRemove(key);
+        state.drafts.delete(key);
+        state.draftInfo = null;
+        return;
+      }
+      if (state.draftPending) {
+        state.draftPending = false;
+        scheduleDraftSave(0);
+      }
+    }
+  }
+
+  async function flushDraftNow() {
+    cancelDraftTimer();
+    await saveDraftNow();
+  }
+
+  async function clearActiveDraft() {
+    cancelDraftTimer();
+    const key = assignmentDraftKey(state.active);
+    state.draftInfo = null;
+    if (!key) return;
+    state.drafts.delete(key);
+    // If a draft write is already in flight, remove the key after it finishes:
+    // otherwise the finished write would resurrect a discarded draft.
+    if (state.draftSaving) {
+      state.draftClearPending = true;
+      state.draftClearKey = key;
+      return;
+    }
+    await draftStoreRemove(key);
+  }
+
+  function syncDraftAfterClear() {
+    if (!draftMapCount()) void clearActiveDraft();
+    else scheduleDraftSave(0);
+  }
+
+  async function restoreDraft(assignment) {
+    const key = assignmentDraftKey(assignment);
+    if (!key) return;
+    const record = await draftStoreGet(key);
+    if (!record) return;
+    const savedAt = Number(record.savedAt) || 0;
+    if (record.schema !== DRAFT_SCHEMA || !savedAt || Date.now() - savedAt > DRAFT_TTL) {
+      await draftStoreRemove(key);
+      state.drafts.delete(key);
+      return;
+    }
+    const lessons = new Map((state.lessons || []).map((l) => [l.uuid, l]));
+    const students = new Map((state.students || []).map((s) => [s.id, s]));
+    let count = 0;
+
+    for (const item of Array.isArray(record.changes) ? record.changes : []) {
+      const lesson = lessons.get(item.lessonId);
+      const student = students.get(item.studentId);
+      if (!lesson || !student) continue;
+      const existing = lesson.student_marks?.[student.id] || null;
+      const mark = item.mark == null ? "" : String(item.mark);
+      if (item.delete) {
+        if (!existing) continue;
+      } else {
+        const prevMark = existing?.mark == null ? "" : String(existing.mark);
+        const prevType = prevMark && SYMBOL_KINDS[prevMark] ? null : existing?.type || null;
+        const prevComment = existing?.comment || "";
+        if (prevMark === mark && prevType === (item.type || null) && prevComment === (item.comment || "")) continue;
+      }
+      state.changes.set(`${lesson.uuid}:${student.id}`, {
+        lesson,
+        student,
+        mark: item.delete ? null : mark || null,
+        kind: item.delete ? null : item.kind || (mark ? kindForMark(mark) : null),
+        type: item.delete ? null : item.type || null,
+        comment: item.delete ? "" : item.comment || "",
+        existing,
+        delete: !!item.delete,
+      });
+      count++;
+    }
+
+    for (const item of Array.isArray(record.lessons) ? record.lessons : []) {
+      const lesson = lessons.get(item.lessonId);
+      if (!lesson || !item.fields || typeof item.fields !== "object") continue;
+      const fields = {};
+      for (const name of ["topic", "homework", "homework_target_id", "number", "type", "comment", "message"]) {
+        if (item.fields[name] !== undefined) fields[name] = item.fields[name];
+      }
+      if (Object.keys(fields).length) {
+        state.lessonChanges.set(item.lessonId, fields);
+        count++;
+      }
+    }
+
+    for (const item of Array.isArray(record.finals) ? record.finals : []) {
+      const student = students.get(item.studentId);
+      const period = String(item.period || "");
+      if (!student || !period) continue;
+      const existing = finalExisting(item.studentId, period);
+      const mark = item.mark == null ? "" : String(item.mark);
+      if (item.delete) {
+        if (!existing) continue;
+      } else {
+        const prevMark = existing?.mark == null ? "" : String(existing.mark);
+        if (prevMark === mark && (existing?.kind || null) === (item.kind || null)) continue;
+      }
+      state.finalChanges.set(`${item.studentId}:${period}`, {
+        studentId: item.studentId,
+        period,
+        mark: item.delete ? null : mark || null,
+        kind: item.delete ? null : item.kind || (mark ? kindForMark(mark) : null),
+        existing,
+        delete: !!item.delete,
+      });
+      count++;
+    }
+
+    if (!count) {
+      await draftStoreRemove(key);
+      state.drafts.delete(key);
+      return;
+    }
+    state.drafts.set(key, { savedAt, count });
+    state.draftInfo = { savedAt, count, key, pending: false };
+    if (state.open) {
+      toast(`Восстановлен черновик от ${draftTimestampLabel(savedAt)}. «Отменить» удалит его.`, "ok");
+    }
+  }
+
+  async function cleanupDrafts() {
+    const cutoff = Date.now() - DRAFT_TTL;
+    try {
+      const drafts = new Map();
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        const all = await chrome.storage.local.get(null);
+        const stale = [];
+        for (const [key, record] of Object.entries(all || {})) {
+          if (!key.startsWith(DRAFT_PREFIX)) continue;
+          if (!record || record.schema !== DRAFT_SCHEMA || !(Number(record.savedAt) >= cutoff)) {
+            stale.push(key);
+          } else {
+            drafts.set(key, { savedAt: Number(record.savedAt) || 0, count: draftCountRecord(record) });
+          }
+        }
+        if (stale.length) await chrome.storage.local.remove(stale);
+        state.drafts = drafts;
+        if (state.open) {
+          renderSidebar();
+          if (state.view === "dashboard" || state.view === "journal") renderMain();
+        }
+        return;
+      }
+      const stale = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith(DRAFT_PREFIX)) continue;
+        let record = null;
+        try { record = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
+        if (!record || record.schema !== DRAFT_SCHEMA || !(Number(record.savedAt) >= cutoff)) {
+          stale.push(key);
+        } else {
+          drafts.set(key, { savedAt: Number(record.savedAt) || 0, count: draftCountRecord(record) });
+        }
+      }
+      stale.forEach((key) => localStorage.removeItem(key));
+      state.drafts = drafts;
+      if (state.open) {
+        renderSidebar();
+        if (state.view === "dashboard" || state.view === "journal") renderMain();
+      }
+    } catch {}
+  }
+
   function isActiveStudent(s) {
     if (!s) return false;
     if (s.dt_to) return false;
@@ -3918,9 +4524,58 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return true;
   }
 
+  function renderJournalPicker() {
+    const list = state.assignments || [];
+    const withDrafts = list.filter((a) => assignmentHasDraft(a)).length;
+    return `
+      <div class="page-head">
+        <div class="grow">
+          <h2>Журнал</h2>
+          <p>Выберите класс и предмет, чтобы открыть журнал${withDrafts ? ` · черновиков: ${withDrafts}` : ""}</p>
+        </div>
+      </div>
+      ${list.length ? `<div class="cards">${list.map((a) => assignmentCard(a, state.active)).join("")}</div>` : renderNoAssignments()}
+    `;
+  }
+
+  function journalCursorTarget() {
+    const target = state.keyTarget || state.hover || state.focus;
+    if (!target || !state.lessons?.length || !state.students?.length) return null;
+    const lesson = state.lessons.find((l) => l.uuid === target.l);
+    const student = state.students.find((s) => s.id === target.s);
+    if (!lesson || !student) return null;
+    return { lesson, student };
+  }
+
+  function journalStatusContent(lesson, student) {
+    const date = fmtDate(lesson.start_ts);
+    const wd = weekday(lesson.start_ts);
+    const num = lesson.number ? ` · урок ${esc(lessonNumberLabel(lesson.number))}` : "";
+    const label = state.keyTarget ? "Прицел" : "Курсор";
+    return `<span class="jstatus-label">${label}</span><span class="jstatus-date">${esc(date)}${wd ? `, ${esc(wd)}` : ""}${num}</span><span class="jstatus-sep">·</span><span class="jstatus-person">${esc(fullName(student))}</span>`;
+  }
+
+  function renderJournalStatusBar() {
+    const cell = journalCursorTarget();
+    return `<div class="jstatus" id="journal-status" aria-live="polite">${
+      cell
+        ? journalStatusContent(cell.lesson, cell.student)
+        : `<span class="jstatus-hint">Наведите курсор или выберите клетку — здесь появятся дата урока и ученик</span>`
+    }</div>`;
+  }
+
+  function syncJournalStatus() {
+    const el = shadow?.getElementById("journal-status");
+    if (!el) return;
+    const cell = journalCursorTarget();
+    el.innerHTML = cell
+      ? journalStatusContent(cell.lesson, cell.student)
+      : `<span class="jstatus-hint">Наведите курсор или выберите клетку — здесь появятся дата урока и ученик</span>`;
+  }
+
   function renderJournalView() {
     const a = state.active;
-    if (!a) return renderNoAssignments();
+    if (!a) return renderJournalPicker();
     if (state.loading) return renderSkeleton();
     const lessons = state.lessons;
     const students = state.students.filter((s) => {
@@ -3930,7 +4585,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     });
     const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
     const barCount = (state.changes.size ? 1 : 0) + (state.sel.size ? 1 : 0);
-    const gridStyle = barCount ? `max-height:calc(100vh - ${300 + barCount * 80}px)` : "";
+    const gridStyle = barCount ? `max-height:calc(100vh - ${344 + barCount * 80}px)` : "";
+    const keyTarget = state.keyTarget;
     const groupCounts = new Map();
     for (const s of students) {
       const g = state.studentGroupMap.get(s.id);
@@ -3972,7 +4628,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
       ${lessons.length ? `
       <div class="grid-wrap" id="grid-wrap" style="${gridStyle}">
-        <table class="jgrid">
+        <table class="jgrid${state.keyTarget ? " keyboard" : ""}">
           <thead>
             <tr>
               <th class="col-student">Ученик</th>
@@ -4001,7 +4657,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
                   groupRow = `<tr class="jgroup-row"><td colspan="${4 + lessons.length}"><span>${esc(g.teacherName || "Без учителя")}</span><span class="muted">${groupCounts.get(gk) || 0} ${plural(groupCounts.get(gk) || 0, "ученик", "ученика", "учеников")}</span></td></tr>`;
                 }
               }
-              return `${groupRow}<tr data-name="${esc(fullName(s).toLowerCase())}" class="${isActiveStudent(s) ? "" : "inactive"}">
+              const rowCursor = keyTarget && keyTarget.s === s.id;
+              return `${groupRow}<tr data-name="${esc(fullName(s).toLowerCase())}" class="${isActiveStudent(s) ? "" : "inactive"}${rowCursor ? " row-cursor" : ""}">
                 <td class="col-student">
                   <div class="stud-cell"><span class="idx">${ri + 1}</span><span class="nm" title="${esc(fullName(s))}${s.dt_to ? " · выбыл " + s.dt_to : ""}">${esc(shortName(s))}</span></div>
                 </td>
@@ -4014,8 +4671,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           </tbody>
         </table>
       </div>
-      ${renderBulkBar()}
-      ${renderSaveBar("journal")}
+      <div class="journal-bottom">
+        ${renderBulkBar()}
+        ${renderSaveBar("journal")}
+        ${renderJournalStatusBar()}
+      </div>
       ` : `<div class="empty"><div class="big">${ic("calendar", 42)}</div><h3 style="margin:0 0 4px">В этой четверти нет уроков</h3><p class="muted" style="margin:0">Выберите другую четверть вверху страницы.</p></div>`}
     `;
   }
@@ -4032,13 +4692,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const sel = state.sel.has(key);
     const tone = m ? toneForMark(m.mark) : "empty";
     const editable = canEditStudent(student);
+    const isReticle = !!(state.keyTarget && state.keyTarget.l === lesson.uuid && state.keyTarget.s === student.id);
     const title = !editable
       ? "Только просмотр — другая подгруппа"
       : m
         ? [m.mark, m.type ? MARK_TYPES[m.type] || m.type : "", m.comment || ""].filter(Boolean).join(" · ")
         : "Поставить отметку";
     return `<td class="${state.hotCol === ci ? "col-hot" : ""}">
-      <button class="cell ${staged ? "staged" : ""} ${sel ? "sel" : ""} ${editable ? "" : "readonly"}" data-act="cell" data-l="${lesson.uuid}" data-s="${student.id}" data-r="${ri}" data-c="${ci}" title="${esc(title)}" ${editable ? "" : 'aria-disabled="true"'}>
+      <button class="cell ${staged ? "staged" : ""} ${sel ? "sel" : ""} ${isReticle ? "reticle" : ""} ${editable ? "" : "readonly"}" data-act="cell" data-l="${lesson.uuid}" data-s="${student.id}" data-r="${ri}" data-c="${ci}" title="${esc(title)}" ${editable ? "" : 'aria-disabled="true"'}>
         ${m ? `<span class="chip ${tone}">${esc(m.mark)}</span>` : editable ? `<span class="plus">+</span>` : `<span class="muted">·</span>`}
       </button>
     </td>`;
@@ -4049,7 +4710,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     // would otherwise cover the journal while the mark editor is open.
     if (state.sel.size < 2 || state.popover) return "";
     return `
-      <div class="savebar" style="position:sticky;bottom:52px">
+      <div class="savebar">
         <span class="cnt">Выбрано: ${state.sel.size}</span>
         <select class="select" id="bulk-mark" style="width:130px">
           <option value="">Отметка…</option>
@@ -4069,9 +4730,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const map = kind === "journal" ? state.changes : kind === "plan" ? state.lessonChanges : state.finalChanges;
     if (!map.size) return "";
     const label = kind === "plan" ? `в плане` : kind === "finals" ? `в итоговых` : `в отметках`;
+    const draft =
+      state.draftInfo?.key === assignmentDraftKey(state.active)
+        ? `<span class="draft-pill" title="${esc(
+            state.draftInfo.pending
+              ? "Черновик сохраняется автоматически"
+              : `Черновик от ${draftTimestampLabel(state.draftInfo.savedAt)}. «Отменить» удалит его.`
+          )}">Черновик</span>`
+        : "";
     return `
       <div class="savebar">
         <span class="cnt">${map.size} ${plural(map.size, "изменение", "изменения", "изменений")} ${label}</span>
+        ${draft}
         <span class="grow"></span>
         ${state.saving ? `<span class="hint">Сохраняем…</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
         <button class="btn" data-act="discard-${kind}">Отменить</button>
@@ -4107,6 +4777,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderPopover();
   }
 
+  function positionRenderedPopover(p, fallbackW, fallbackH) {
+    const pop = popLayer?.querySelector(".pop");
+    if (!pop) return;
+    const w = pop.offsetWidth || fallbackW;
+    const h = pop.offsetHeight || fallbackH;
+    const pos = popoverPos(p, w, h);
+    pop.style.left = `${pos.x}px`;
+    pop.style.top = `${pos.y}px`;
+  }
+
   function renderPopover() {
     if (!popLayer) return;
     const p = state.popover;
@@ -4116,6 +4796,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
     if (p.type === "final") {
       popLayer.innerHTML = renderFinalPopover(p);
+      positionRenderedPopover(p, 288, 300);
       return;
     }
     const lesson = state.lessons.find((l) => l.uuid === p.lessonId);
@@ -4181,6 +4862,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <button class="btn primary sm" data-act="pop-save">Готово</button>
         </div>
       </div>`;
+    positionRenderedPopover(p, Math.min(318, window.innerWidth - 24), Math.min(372, window.innerHeight - 24));
   }
 
   function renderFinalPopover(p) {
@@ -4223,8 +4905,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const candidates = [
       clamp(left, bottom + gap),
       clamp(left, top - h - gap),
+      clamp(right - w, bottom + gap),
+      clamp(right - w, top - h - gap),
       clamp(right + gap, top),
       clamp(left - w - gap, top),
+      clamp(right + gap, bottom - h),
+      clamp(left - w - gap, bottom - h),
     ];
     for (const pos of candidates) {
       if (!intersects(pos)) return pos;
@@ -5541,6 +6227,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <span><span class="kbd">Н</span> — пропуск</span>
             <span><span class="kbd">Enter</span> — редактор ячейки</span>
             <span><span class="kbd">Ctrl</span> + <span class="kbd">S</span> — сохранить</span>
+            <span><span class="kbd">Ctrl</span> + <span class="kbd">Z</span> — отменить действие</span>
+            <span><span class="kbd">Ctrl</span> + <span class="kbd">Shift</span> + <span class="kbd">Z</span> — повторить</span>
             <span><span class="kbd">Esc</span> — закрыть</span>
           </div>
         </div>
@@ -5674,6 +6362,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.hover = null;
       state.hoverKey = null;
       setHotColumn(null);
+      syncJournalStatus();
       if (state.popover && Date.now() - (state.popoverOpenedAt || 0) > 400) closePopover();
     }, true);
     shadow.addEventListener("pointerover", (e) => {
@@ -5683,12 +6372,42 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.hoverKey = key;
       state.hover = cell ? { l: cell.dataset.l, s: cell.dataset.s } : null;
       setHotColumn(cell ? Number(cell.dataset.c) : null);
+      syncJournalStatus();
+    });
+    // Re-rendering the table can fire pointerover under a stationary cursor.
+    // Only real pointer movement should return priority to the mouse cell.
+    shadow.addEventListener("pointermove", (e) => {
+      // Real mouse movement takes the reticle back from keyboard navigation.
+      let modeChanged = false;
+      if (state.keyTarget) {
+        state.keyTarget = null;
+        shadow.querySelector(".jgrid.keyboard")?.classList.remove("keyboard");
+        shadow.querySelectorAll(".jgrid .cell.reticle").forEach((el) => el.classList.remove("reticle"));
+        shadow.querySelectorAll(".jgrid tr.row-cursor").forEach((tr) => tr.classList.remove("row-cursor"));
+        modeChanged = true;
+      }
+      const previousKey = state.hoverKey;
+      const cell = e.target.closest?.('.cell[data-act="cell"]') || e.target.closest?.("td")?.querySelector?.('.cell[data-act="cell"]');
+      const key = cell ? `${cell.dataset.l}:${cell.dataset.s}` : null;
+      let changed = false;
+      if (key !== previousKey) {
+        state.hoverKey = key;
+        state.hover = cell ? { l: cell.dataset.l, s: cell.dataset.s } : null;
+        changed = true;
+      }
+      const col = cell ? Number(cell.dataset.c) : null;
+      if (state.hotCol !== col) {
+        setHotColumn(col);
+        changed = true;
+      }
+      if (changed || modeChanged) syncJournalStatus();
     });
     shadow.addEventListener("pointerout", (e) => {
       if (e.relatedTarget?.closest?.('.cell[data-act="cell"]')) return;
       state.hover = null;
       state.hoverKey = null;
       setHotColumn(null);
+      syncJournalStatus();
     });
     document.addEventListener("keydown", onGridKey, true);
   }
@@ -5714,7 +6433,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const act = el.dataset.act;
     switch (act) {
       case "close":
-        toggle(false);
+        requestClose();
         break;
       case "theme": {
         const next = themeValue() === "dark" ? "light" : "dark";
@@ -5774,10 +6493,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         setView(el.dataset.view);
         break;
       case "open-assignment": {
-        if (hasUnsaved()) {
-          toast("Сначала сохраните или отмените изменения", "err");
-          break;
-        }
         setNav(false);
         const a = state.assignments.find((x) => x.key === el.dataset.key) || state.allAssignments.find((x) => x.key === el.dataset.key);
         if (!a) break;
@@ -6039,6 +6754,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "discard-journal":
         state.changes.clear();
+        clearHistory();
+        syncDraftAfterClear();
         renderMain();
         break;
       case "plan-quick":
@@ -6055,6 +6772,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "discard-plan":
         state.lessonChanges.clear();
+        clearHistory();
+        syncDraftAfterClear();
         renderMain();
         break;
       case "drawer-close":
@@ -6077,6 +6796,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "discard-finals":
         state.finalChanges.clear();
+        clearHistory();
+        syncDraftAfterClear();
         renderMain();
         break;
       case "set-setting": {
@@ -6319,10 +7040,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       toast("Это другая подгруппа — доступно только для просмотра");
       return;
     }
+    state.keyTarget = null;
+    state.hotCol = Number(el.dataset.c);
     const key = `${lesson.uuid}:${student.id}`;
     if (e.shiftKey && state.anchor) {
       selectRange(state.anchor, { l: lesson.uuid, s: student.id });
       state.focus = { l: lesson.uuid, s: student.id };
+      closePopover();
       renderMain();
       return;
     }
@@ -6331,6 +7055,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       else state.sel.add(key);
       state.anchor = { l: lesson.uuid, s: student.id, key };
       state.focus = { l: lesson.uuid, s: student.id };
+      closePopover();
       renderMain();
       return;
     }
@@ -6394,6 +7119,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       } else {
         state.changes.delete(key);
       }
+      scheduleDraftSave();
       return;
     }
     // Opening a cell and confirming it without edits must not create a draft:
@@ -6404,6 +7130,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const prevComment = existing.comment || "";
       if (prevMark === nextMark && prevType === nextType && prevComment === nextComment) {
         state.changes.delete(key);
+        scheduleDraftSave();
         return;
       }
     }
@@ -6417,6 +7144,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       existing,
       delete: false,
     });
+    scheduleDraftSave();
   }
 
   function stageFromPopover(mark) {
@@ -6427,7 +7155,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!lesson || !student) return;
     const type = shadow.getElementById("pop-type")?.value || null;
     const comment = shadow.getElementById("pop-comment")?.value || "";
-    stageMark(lesson, student, mark, { type, comment });
+    withHistory(markHistoryLabel(mark, student), () => stageMark(lesson, student, mark, { type, comment }));
     state.sel.clear();
     closePopover();
     renderMain();
@@ -6442,7 +7170,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const cur = effectiveMark(lesson, student);
     const type = shadow.getElementById("pop-type")?.value || null;
     const comment = shadow.getElementById("pop-comment")?.value || "";
-    stageMark(lesson, student, cur?.mark || "", { type, comment });
+    withHistory(markHistoryLabel(cur?.mark || "", student), () => stageMark(lesson, student, cur?.mark || "", { type, comment }));
     state.sel.clear();
     closePopover();
     renderMain();
@@ -6454,7 +7182,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const lesson = state.lessons.find((l) => l.uuid === p.lessonId);
     const student = state.students.find((s) => s.id === p.studentId);
     if (!lesson || !student) return;
-    stageMark(lesson, student, "", { type: null, comment: "" });
+    withHistory(markHistoryLabel("", student), () => stageMark(lesson, student, "", { type: null, comment: "" }));
     state.sel.clear();
     closePopover();
     renderMain();
@@ -6481,14 +7209,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       });
       if (!ok) return;
     }
-    for (const { lesson, student } of targets) {
-      if (value === "__clear") {
-        stageMark(lesson, student, "", { type: null, comment: "" });
-      } else {
-        const ex = lesson.student_marks?.[student.id];
-        stageMark(lesson, student, value, { type: ex?.type || null, comment: ex?.comment || "" });
+    const bulkLabel = value === "__clear"
+      ? `массовая очистка (${targets.length})`
+      : `массовая отметка ${value} (${targets.length})`;
+    withHistory(bulkLabel, () => {
+      for (const { lesson, student } of targets) {
+        if (value === "__clear") {
+          stageMark(lesson, student, "", { type: null, comment: "" });
+        } else {
+          const ex = lesson.student_marks?.[student.id];
+          stageMark(lesson, student, value, { type: ex?.type || null, comment: ex?.comment || "" });
+        }
       }
-    }
+    });
     state.sel.clear();
     renderMain();
   }
@@ -6585,6 +7318,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
     state.saving = false;
     state.sel.clear();
+    clearHistory();
+    if (!state.authError) syncDraftAfterClear();
     await reloadJournal();
     renderSidebar();
     renderMain();
@@ -6664,6 +7399,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     }
     state.saving = false;
+    clearHistory();
+    if (!state.authError) syncDraftAfterClear();
     await reloadJournal();
     renderMain();
     if (failed) {
@@ -6698,7 +7435,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       message: shadow.getElementById("dr-message")?.value ?? "",
     };
     const prev = state.lessonChanges.get(l.uuid) || {};
-    state.lessonChanges.set(l.uuid, { ...prev, ...fields });
+    withHistory(`план урока · ${fmtDate(l.start_ts)}`, () => {
+      state.lessonChanges.set(l.uuid, { ...prev, ...fields });
+    });
+    scheduleDraftSave();
     closeDrawer();
     renderMain();
   }
@@ -6807,16 +7547,20 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       toast("Нет уроков для заполнения", "err");
       return;
     }
-    lines.slice(0, targets.length).forEach((line, i) => {
-      const [topic, homework] = line.split("\t");
-      const l = targets[i];
-      const prev = state.lessonChanges.get(l.uuid) || {};
-      state.lessonChanges.set(l.uuid, {
-        ...prev,
-        topic: (topic || "").trim(),
-        ...(homework !== undefined ? { homework: homework.trim() } : {}),
+    const applied = Math.min(lines.length, targets.length);
+    withHistory(`заполнение плана (${applied} ${plural(applied, "урок", "урока", "уроков")})`, () => {
+      lines.slice(0, targets.length).forEach((line, i) => {
+        const [topic, homework] = line.split("\t");
+        const l = targets[i];
+        const prev = state.lessonChanges.get(l.uuid) || {};
+        state.lessonChanges.set(l.uuid, {
+          ...prev,
+          topic: (topic || "").trim(),
+          ...(homework !== undefined ? { homework: homework.trim() } : {}),
+        });
       });
     });
+    scheduleDraftSave();
     closeModal();
     renderMain();
     toast(`Заполнено ${Math.min(lines.length, targets.length)} ${plural(Math.min(lines.length, targets.length), "урок", "урока", "уроков")}`);
@@ -6841,15 +7585,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!mark) {
       if (existing) state.finalChanges.set(key, { studentId, period, mark: null, kind: null, existing, delete: true });
       else state.finalChanges.delete(key);
+      scheduleDraftSave();
       return;
     }
     state.finalChanges.set(key, { studentId, period, mark, kind: kindForMark(mark), existing, delete: false });
+    scheduleDraftSave();
   }
 
   function pickFinal(mark) {
     const p = state.popover;
     if (!p || p.type !== "final") return;
-    stageFinal(p.studentId, p.period, mark);
+    withHistory(finalHistoryLabel(p.studentId, mark), () => stageFinal(p.studentId, p.period, mark));
     closePopover();
     renderMain();
   }
@@ -6857,7 +7603,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function clearFinal() {
     const p = state.popover;
     if (!p || p.type !== "final") return;
-    stageFinal(p.studentId, p.period, "");
+    withHistory(finalHistoryLabel(p.studentId, ""), () => stageFinal(p.studentId, p.period, ""));
     closePopover();
     renderMain();
   }
@@ -6907,6 +7653,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     }
     state.saving = false;
+    clearHistory();
+    if (!state.authError) syncDraftAfterClear();
     await reloadJournal();
     renderMain();
     if (failed) {
@@ -7000,7 +7748,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (pop?.type === "final") {
       if (!mark && !isDeleteKey) return;
       e.preventDefault();
-      stageFinal(pop.studentId, pop.period, isDeleteKey ? "" : mark);
+      const next = isDeleteKey ? "" : mark;
+      withHistory(finalHistoryLabel(pop.studentId, next), () => stageFinal(pop.studentId, pop.period, next));
       closePopover();
       renderMain();
       return;
@@ -7009,18 +7758,48 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (state.view !== "journal") return;
     const students = visibleStudents();
     const lessons = state.lessons;
+    const nextMark = isDeleteKey ? "" : mark;
+
+    /* Множественный выбор: отметка ставится во все выбранные ячейки. */
+    if ((mark || isDeleteKey) && pop?.type !== "mark" && state.sel.size > 1) {
+      if (e.repeat) return;
+      e.preventDefault();
+      const targets = [];
+      for (const key of state.sel) {
+        const [lessonId, studentId] = key.split(":");
+        const l = lessons.find((x) => x.uuid === lessonId);
+        const s = state.students.find((x) => x.id === studentId);
+        if (l && s && isActiveStudent(s) && canEditStudent(s)) targets.push({ l, s });
+      }
+      if (!targets.length) {
+        toast("В выбранных ячейках нельзя менять отметки", "err");
+        return;
+      }
+      const label = isDeleteKey
+        ? `массовая очистка (${targets.length})`
+        : `массовая отметка ${mark} (${targets.length})`;
+      withHistory(label, () => {
+        for (const { l, s } of targets) {
+          stageMark(l, s, nextMark, isDeleteKey ? { type: null, comment: "" } : {});
+        }
+      });
+      renderMain();
+      return;
+    }
+
     let r = -1;
     let c = -1;
     if (pop?.type === "mark") {
       r = students.findIndex((s) => s.id === pop.studentId);
       c = lessons.findIndex((l) => l.uuid === pop.lessonId);
     } else {
-      const target = state.hover || state.focus;
+      // Keyboard arrow navigation has priority over a stationary mouse cursor.
+      const target = state.keyTarget || state.hover || state.focus;
       r = students.findIndex((s) => s.id === target?.s);
       c = lessons.findIndex((l) => l.uuid === target?.l);
-      if ((r < 0 || c < 0) && state.hover) {
-        r = students.findIndex((s) => s.id === state.focus?.s);
-        c = lessons.findIndex((l) => l.uuid === state.focus?.l);
+      if ((r < 0 || c < 0) && state.focus && state.focus !== target) {
+        r = students.findIndex((s) => s.id === state.focus.s);
+        c = lessons.findIndex((l) => l.uuid === state.focus.l);
       }
     }
     if (r < 0 || c < 0) return;
@@ -7034,14 +7813,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (mark || isDeleteKey) {
       if (!editable || e.repeat) return;
       e.preventDefault();
+      withHistory(markHistoryLabel(nextMark, student), () => {
+        if (pop?.type === "mark") {
+          const type = shadow.getElementById("pop-type")?.value || null;
+          const comment = shadow.getElementById("pop-comment")?.value || "";
+          stageMark(lesson, student, nextMark, isDeleteKey ? { type: null, comment: "" } : { type, comment });
+        } else {
+          stageMark(lesson, student, nextMark, isDeleteKey ? { type: null, comment: "" } : {});
+        }
+      });
       if (pop?.type === "mark") {
-        const type = shadow.getElementById("pop-type")?.value || null;
-        const comment = shadow.getElementById("pop-comment")?.value || "";
-        stageMark(lesson, student, isDeleteKey ? "" : mark, isDeleteKey ? { type: null, comment: "" } : { type, comment });
         state.sel.clear();
         closePopover();
-      } else {
-        stageMark(lesson, student, isDeleteKey ? "" : mark, isDeleteKey ? { type: null, comment: "" } : {});
       }
       renderMain();
       return;
@@ -7068,7 +7851,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const [dr, dc] = moves[e.key];
       const nr = Math.max(0, Math.min(students.length - 1, r + dr));
       const nc = Math.max(0, Math.min(lessons.length - 1, c + dc));
-      state.focus = { l: lessons[nc].uuid, s: students[nr].id };
+      const nextFocus = { l: lessons[nc].uuid, s: students[nr].id };
+      state.focus = nextFocus;
+      state.keyTarget = nextFocus;
+      state.hover = null;
+      state.hoverKey = null;
+      state.hotCol = nc;
       state.sel = canEditStudent(students[nr]) ? new Set([`${lessons[nc].uuid}:${students[nr].id}`]) : new Set();
       renderMain();
       const el = shadow.querySelector(`.cell[data-l="${lessons[nc].uuid}"][data-s="${students[nr].id}"]`);
@@ -7084,6 +7872,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     await loadAudit();
     mount();
     hookEvents();
+    void cleanupDrafts();
     syncAutoUiScale(false);
     initUpdateCheck();
     const fab = shadow.querySelector("#fab");
