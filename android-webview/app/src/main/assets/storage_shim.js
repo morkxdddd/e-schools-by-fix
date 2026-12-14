@@ -51,6 +51,6 @@
   chromeObject.storage.local = local;
   chromeObject.runtime = chromeObject.runtime || {};
   if (!chromeObject.runtime.getManifest) {
-    chromeObject.runtime.getManifest = () => ({ version: "1.18.16" });
+    chromeObject.runtime.getManifest = () => ({ version: "1.18.17" });
   }
 })();
