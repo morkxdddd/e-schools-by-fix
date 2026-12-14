@@ -37,7 +37,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.15";
+    return "1.18.16";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -754,6 +754,7 @@
     redoStack: [],
     closing: false,
     saving: false,
+    saveChecking: false,
     saveProgress: null,
     popover: null,
     popoverOpenedAt: 0,
@@ -1209,6 +1210,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   font-size: 10.5px; font-weight: 700; white-space: nowrap;
 }
 .card .draft-tag { flex: none; }
+.save-diff {
+  margin-top: 10px; max-height: 340px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+}
+.save-diff-title {
+  padding: 8px 10px; border-bottom: 1px solid var(--line);
+  background: var(--surface2); font-size: 11.5px; font-weight: 800;
+}
+.save-diff .tbl { font-size: 11.5px; min-width: 520px; }
+.save-diff .tbl th, .save-diff .tbl td {
+  padding: 7px 8px; vertical-align: top; border-bottom: 1px solid var(--line2);
+}
+.save-diff .tbl th { position: static; background: var(--surface2); }
+.save-diff .old { color: var(--muted); }
+.save-diff .new { color: var(--primary-text); font-weight: 700; }
+.save-diff .what { font-weight: 650; }
+.save-diff .sub-line { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; }
 .savebar .grow { flex: 1; }
 .savebar .hint { color: var(--muted); font-size: 11.5px; }
 .journal-bottom {
@@ -4747,9 +4765,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <span class="cnt">${map.size} ${plural(map.size, "изменение", "изменения", "изменений")} ${label}</span>
         ${draft}
         <span class="grow"></span>
-        ${state.saving ? `<span class="hint">Сохраняем…</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
-        <button class="btn" data-act="discard-${kind}">Отменить</button>
-        <button class="btn primary" data-act="save-${kind}" ${state.saving ? "disabled" : ""}>${ic("save", 14)} Сохранить на сервер</button>
+        ${state.saving || state.saveChecking ? `<span class="hint">${state.saveChecking ? "Проверяем…" : "Сохраняем…"}</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
+        <button class="btn" data-act="discard-${kind}" ${state.saving || state.saveChecking ? "disabled" : ""}>Отменить</button>
+        <button class="btn primary" data-act="save-${kind}" ${state.saving || state.saveChecking ? "disabled" : ""}>${ic("save", 14)} Сохранить на сервер</button>
       </div>`;
   }
 
@@ -6290,13 +6308,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderModal();
   }
 
-  function confirmDialog({ title, sub, okLabel, danger }) {
+  function confirmDialog({ title, sub, okLabel, cancelLabel, danger, body, wide }) {
     return new Promise((resolve) => {
       state.modal = {
         title,
         sub,
         okLabel,
+        cancelLabel,
         danger,
+        body,
+        wide,
         onOk: () => {
           state.modal = null;
           renderModal();
@@ -7237,6 +7258,330 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Сохранение отметок                                                 */
   /* ------------------------------------------------------------------ */
 
+  const LESSON_DIFF_LABELS = {
+    topic: "Тема урока",
+    homework: "Домашнее задание",
+    comment: "Комментарий",
+    message: "Сообщение родителям",
+    type: "Вид урока",
+    homework_target_id: "ДЗ на дату",
+    number: "Номер урока",
+  };
+
+  function lessonLabelFromItem(l) {
+    return l ? `${fmtDate(l.start_ts)}, ${weekday(l.start_ts)} · ${lessonNumberLabel(l.number)}` : "Урок";
+  }
+
+  function lessonDiffLabel(lessonId) {
+    return lessonLabelFromItem((state.planLessons || []).find((x) => x.uuid === lessonId));
+  }
+
+  function lessonFieldDisplay(field, value) {
+    if (value === undefined || value === null || value === "") return "—";
+    if (field === "type") return LESSON_TYPES[value] || String(value);
+    if (field === "number") return lessonNumberLabel(value);
+    if (field === "homework_target_id") {
+      const l = (state.planLessons || []).find((x) => x.uuid === value);
+      return l ? `${fmtDate(l.start_ts)} · ${lessonNumberLabel(l.number)}` : "другой урок";
+    }
+    return String(value);
+  }
+
+  function lessonFieldRaw(field, value) {
+    if (field === "number") return value === undefined || value === "" ? "" : String(Number(value));
+    return String(value ?? "");
+  }
+
+  function detailMarksMap(detail) {
+    const out = {};
+    const raw = detail?.student_marks;
+    if (Array.isArray(raw)) {
+      for (const mark of raw) {
+        const id = mark?.student_id || mark?.student;
+        if (id) out[id] = mark;
+      }
+    } else if (raw && typeof raw === "object") {
+      for (const [id, mark] of Object.entries(raw)) {
+        if (mark && typeof mark === "object") out[id] = mark;
+      }
+    }
+    return out;
+  }
+
+  function markSummaryText(mark) {
+    if (!mark) return "—";
+    const parts = [];
+    if (mark.mark) parts.push(String(mark.mark));
+    if (mark.type) parts.push(MARK_TYPES[mark.type] || mark.type);
+    if (mark.comment) parts.push(`«${mark.comment}»`);
+    return parts.length ? parts.join(" · ") : "—";
+  }
+
+  function finalSummaryText(mark) {
+    return mark?.mark ? String(mark.mark) : "—";
+  }
+
+  function markStateSignature(mark) {
+    if (!mark) return "";
+    return [mark.uuid || "", mark.mark || "", mark.kind || "", mark.type || "", mark.comment || ""].join("|");
+  }
+
+  function markStateChanged(a, b) {
+    if (!a || !b) return !!a !== !!b;
+    if (a.uuid && b.uuid && a.uuid !== b.uuid) return true;
+    if (a.dt_update != null && b.dt_update != null && String(a.dt_update) !== String(b.dt_update)) return true;
+    return markStateSignature(a) !== markStateSignature(b);
+  }
+
+  function finalStateSignature(mark) {
+    if (!mark) return "";
+    return [mark.uuid || "", mark.mark || "", mark.kind || ""].join("|");
+  }
+
+  function finalStateChanged(a, b) {
+    if (!a || !b) return !!a !== !!b;
+    if (a.uuid && b.uuid && a.uuid !== b.uuid) return true;
+    if (a.dt_update != null && b.dt_update != null && String(a.dt_update) !== String(b.dt_update)) return true;
+    return finalStateSignature(a) !== finalStateSignature(b);
+  }
+
+  function lessonFieldConflicts(detail, lesson, fields) {
+    const out = [];
+    if (!detail || !lesson) return out;
+    for (const [field, desired] of Object.entries(fields || {})) {
+      if (!Object.prototype.hasOwnProperty.call(lesson, field)) continue;
+      const base = lesson[field];
+      const baseRaw = lessonFieldRaw(field, base);
+      const desiredRaw = lessonFieldRaw(field, desired);
+      if (desiredRaw === baseRaw) continue;
+      const serverRaw = lessonFieldRaw(field, detail[field]);
+      if (serverRaw !== baseRaw && serverRaw !== desiredRaw) {
+        out.push({
+          field,
+          label: LESSON_DIFF_LABELS[field] || field,
+          before: lessonFieldDisplay(field, base),
+          server: lessonFieldDisplay(field, detail[field]),
+          desired: lessonFieldDisplay(field, desired),
+        });
+      }
+    }
+    return out;
+  }
+
+  function lessonFieldConflict(detail, lesson, fields) {
+    return lessonFieldConflicts(detail, lesson, fields)[0] || null;
+  }
+
+  function saveDiffSection(title, headers, rows) {
+    if (!rows.length) return "";
+    return `<div class="save-diff-title">${esc(title)}</div>
+      <table class="tbl">
+        <thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+        <tbody>${rows.join("")}</tbody>
+      </table>`;
+  }
+
+  function saveDiffHtml(kind, entries) {
+    const sections = [];
+    if (kind === "journal") {
+      const markRows = (entries || []).map(([, ch]) => `<tr>
+        <td class="what">${esc(fullName(ch.student))}<span class="sub-line">${esc(lessonLabelFromItem(ch.lesson))}</span></td>
+        <td class="old">${esc(markSummaryText(ch.existing))}</td>
+        <td class="new">${esc(ch.delete ? "—" : markSummaryText({ mark: ch.mark, type: ch.type, comment: ch.comment }))}</td>
+      </tr>`);
+      sections.push(saveDiffSection("Отметки", ["Ученик и урок", "Было", "Станет"], markRows));
+    }
+
+    if (kind === "plan") {
+      for (const [lessonId, fields] of entries || []) {
+        const lesson = state.planLessons.find((l) => l.uuid === lessonId);
+        if (!lesson) continue;
+        const rows = [];
+        for (const [field, desired] of Object.entries(fields || {})) {
+          const base = lesson[field];
+          if (lessonFieldRaw(field, desired) === lessonFieldRaw(field, base)) continue;
+          rows.push(`<tr>
+            <td class="what">${esc(LESSON_DIFF_LABELS[field] || field)}<span class="sub-line">${esc(lessonDiffLabel(lessonId))}</span></td>
+            <td class="old">${esc(lessonFieldDisplay(field, base))}</td>
+            <td class="new">${esc(lessonFieldDisplay(field, desired))}</td>
+          </tr>`);
+        }
+        sections.push(saveDiffSection("План урока", ["Поле и урок", "Было", "Станет"], rows));
+      }
+    }
+
+    if (kind === "finals") {
+      const finalRows = (entries || []).map(([, ch]) => {
+        const student = state.students.find((s) => s.id === ch.studentId);
+        return `<tr>
+          <td class="what">${esc(student ? fullName(student) : "Ученик")}<span class="sub-line">${esc(periodLabel(ch.period))}</span></td>
+          <td class="old">${esc(finalSummaryText(ch.existing))}</td>
+          <td class="new">${esc(ch.delete ? "—" : finalSummaryText(ch))}</td>
+        </tr>`;
+      });
+      sections.push(saveDiffSection("Итоговые", ["Ученик и период", "Было", "Станет"], finalRows));
+    }
+
+    const content = sections.filter(Boolean).join("");
+    return content ? `<div class="save-diff">${content}</div>` : "";
+  }
+
+  async function showSavePreview(kind, entries) {
+    const body = saveDiffHtml(kind, entries);
+    if (!body) return true;
+    const label = kind === "plan" ? "план" : kind === "finals" ? "итоговые" : "отметки";
+    const count = kind === "journal" ? entries.length : kind === "plan" ? entries.length : entries.length;
+    return confirmDialog({
+      title: "Проверить перед сохранением",
+      sub: `${count} ${plural(count, "изменение", "изменения", "изменений")} · ${label} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. Ниже — что именно уйдёт на сервер.`,
+      body,
+      okLabel: "Сохранить на сервер",
+      danger: true,
+      wide: true,
+    });
+  }
+
+  async function fetchFreshLessonDetails(entries) {
+    const ids = [...new Set(entries.map(([key, ch]) => ch?.lesson?.uuid || key).filter(Boolean))];
+    const fresh = new Map();
+    await mapLimit(ids, 3, async (id) => {
+      fresh.set(id, await loadLessonDetail(id));
+    });
+    return fresh;
+  }
+
+  async function preflightMarkChanges(entries) {
+    const fresh = await fetchFreshLessonDetails(entries);
+    const conflicts = [];
+    for (const [key, ch] of entries) {
+      const freshMark = detailMarksMap(fresh.get(ch.lesson?.uuid))[ch.student.id] || null;
+      const existing = ch.existing || null;
+      if (!existing && ch.delete) continue;
+      if (!existing) {
+        if (!freshMark) continue;
+        conflicts.push({
+          scope: "mark",
+          key,
+          what: `${fullName(ch.student)} · ${lessonLabelFromItem(ch.lesson)}`,
+          before: "—",
+          server: markSummaryText(freshMark),
+          desired: ch.delete ? "—" : markSummaryText({ mark: ch.mark, type: ch.type, comment: ch.comment }),
+        });
+        continue;
+      }
+      if (!freshMark || markStateChanged(freshMark, existing)) {
+        conflicts.push({
+          scope: "mark",
+          key,
+          what: `${fullName(ch.student)} · ${lessonLabelFromItem(ch.lesson)}`,
+          before: markSummaryText(existing),
+          server: markSummaryText(freshMark),
+          desired: ch.delete ? "—" : markSummaryText({ mark: ch.mark, type: ch.type, comment: ch.comment }),
+        });
+      }
+    }
+    return conflicts;
+  }
+
+  async function preflightLessonChanges(entries) {
+    const fresh = await fetchFreshLessonDetails(entries);
+    const conflicts = [];
+    for (const [lessonId, fields] of entries) {
+      const lesson = state.planLessons.find((l) => l.uuid === lessonId);
+      for (const conflict of lessonFieldConflicts(fresh.get(lessonId), lesson, fields)) {
+        conflicts.push({
+          scope: "lesson",
+          key: lessonId,
+          field: conflict.field,
+          what: `${lessonDiffLabel(lessonId)} · ${conflict.label}`,
+          before: conflict.before,
+          server: conflict.server,
+          desired: conflict.desired,
+        });
+      }
+    }
+    return conflicts;
+  }
+
+  async function preflightFinalChanges(entries, periods) {
+    const a = state.active;
+    const fresh = await api(
+      `/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/final_marks`
+    );
+    const conflicts = [];
+    for (const [key, ch] of entries) {
+      const list = Array.isArray(fresh?.[ch.studentId]) ? fresh[ch.studentId] : [];
+      const freshMark = list.find((m) => m.type === ch.period) || null;
+      const existing = ch.existing || null;
+      const changed = existing
+        ? !freshMark || finalStateChanged(freshMark, existing)
+        : !ch.delete && !!freshMark;
+      if (!changed) continue;
+      const student = state.students.find((s) => s.id === ch.studentId);
+      conflicts.push({
+        scope: "final",
+        key,
+        what: `${student ? fullName(student) : "Ученик"} · ${periodLabel(ch.period)}`,
+        before: finalSummaryText(existing),
+        server: finalSummaryText(freshMark),
+        desired: ch.delete ? "—" : finalSummaryText(ch),
+      });
+    }
+    return conflicts;
+  }
+
+  function removeConflictChanges(conflicts) {
+    for (const c of conflicts) {
+      if (c.scope === "mark") {
+        state.changes.delete(c.key);
+      } else if (c.scope === "final") {
+        state.finalChanges.delete(c.key);
+      } else if (c.scope === "lesson") {
+        const fields = state.lessonChanges.get(c.key);
+        if (!fields) continue;
+        delete fields[c.field];
+        if (!Object.keys(fields).length) state.lessonChanges.delete(c.key);
+      }
+    }
+  }
+
+  async function resolveSaveConflicts(conflicts) {
+    const rows = conflicts.map((c) => `<tr>
+      <td class="what">${esc(c.what)}</td>
+      <td class="old">${esc(c.before)}</td>
+      <td>${esc(c.server)}</td>
+      <td class="new">${esc(c.desired)}</td>
+    </tr>`);
+    const ok = await confirmDialog({
+      title: "Данные изменились в другом месте",
+      sub: "Пока вы редактировали, на сервере появились новые значения. Чтобы не затереть чужие правки, сохранение остановлено. Конфликтующие строки будут сняты, остальные останутся в черновике.",
+      body: `<div class="save-diff"><div class="save-diff-title">Конфликты</div>
+        <table class="tbl">
+          <thead><tr><th>Что</th><th>Было у вас</th><th>Сейчас на сервере</th><th>Вы хотели</th></tr></thead>
+          <tbody>${rows.join("")}</tbody>
+        </table></div>`,
+      okLabel: "Перечитать журнал",
+      cancelLabel: "Закрыть",
+      danger: true,
+      wide: true,
+    });
+    if (!ok) return false;
+    removeConflictChanges(conflicts);
+    clearHistory();
+    await flushDraftNow();
+    await loadAssignment(state.active);
+    return false;
+  }
+
+  function isLikelyConflict(err) {
+    return (
+      err?.status === 409 ||
+      err?.status === 412 ||
+      err?.status === 428 ||
+      /dt_update|верси|конфликт|изменил|устарел|conflict|version/i.test(String(err?.message || ""))
+    );
+  }
+
   function marksPayload(lesson) {
     return Object.values(lesson.student_marks || {})
       .filter((m) => m && (m.mark || m.comment || m.type))
@@ -7254,7 +7599,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     let version = ch.existing?.dt_update;
     if (!version && ch.existing?.uuid) {
       const detail = await loadLessonDetail(ch.lesson.uuid);
-      version = detail?.student_marks?.[ch.student.id]?.dt_update;
+      version = detailMarksMap(detail)[ch.student.id]?.dt_update;
     }
     if (!version) {
       throw new Error("Не удалось получить актуальную версию отметки. Обновите журнал и повторите.");
@@ -7289,16 +7634,40 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return { method: "POST", path: base, body, status: 200 };
   }
 
+  function saveCheckFailed(err) {
+    if (err instanceof AuthError) {
+      state.authError = true;
+      renderTopbar();
+      renderSidebar();
+      renderMain();
+      toast("Сессия истекла. Войдите заново и повторите сохранение.", "err");
+      return;
+    }
+    toast(`Не удалось проверить актуальность данных: ${err?.message || "ошибка сети"}`, "err");
+  }
+
   async function saveJournalChanges() {
-    if (state.saving || !state.changes.size) return;
+    if (state.saving || state.saveChecking || !state.changes.size) return;
     const entries = [...state.changes.entries()];
+    state.saveChecking = true;
+    renderMain();
+    let conflicts = [];
+    try {
+      conflicts = await preflightMarkChanges(entries);
+    } catch (err) {
+      state.saveChecking = false;
+      renderMain();
+      saveCheckFailed(err);
+      return;
+    }
+    state.saveChecking = false;
+    renderMain();
+    if (conflicts.length) {
+      await resolveSaveConflicts(conflicts);
+      return;
+    }
     if (state.settings.confirmSave) {
-      const ok = await confirmDialog({
-        title: "Сохранить на сервере?",
-        sub: `${entries.length} ${plural(entries.length, "изменение", "изменения", "изменений")} в журнале ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. Изменения будут отправлены в электронный журнал.`,
-        okLabel: "Сохранить на сервер",
-        danger: true,
-      });
+      const ok = await showSavePreview("journal", entries);
       if (!ok) return;
     }
     state.saving = true;
@@ -7315,7 +7684,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         done++;
       } catch (err) {
         failed++;
-        lastErr = err;
+        lastErr = isLikelyConflict(err)
+          ? new Error("Данные изменились в другом месте. Нажмите «Обновить» и проверьте черновик.")
+          : err;
         await audit({ method: "POST", path: `/marks/${ch.lesson.uuid}`, body: { mark: ch.mark }, error: err.message });
         if (err?.name === "AuthError") {
           state.authError = true;
@@ -7357,15 +7728,27 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   async function saveLessonChanges() {
-    if (state.saving || !state.lessonChanges.size) return;
+    if (state.saving || state.saveChecking || !state.lessonChanges.size) return;
     const entries = [...state.lessonChanges.entries()];
+    state.saveChecking = true;
+    renderMain();
+    let conflicts = [];
+    try {
+      conflicts = await preflightLessonChanges(entries);
+    } catch (err) {
+      state.saveChecking = false;
+      renderMain();
+      saveCheckFailed(err);
+      return;
+    }
+    state.saveChecking = false;
+    renderMain();
+    if (conflicts.length) {
+      await resolveSaveConflicts(conflicts);
+      return;
+    }
     if (state.settings.confirmSave) {
-      const ok = await confirmDialog({
-        title: "Сохранить план на сервере?",
-        sub: `${entries.length} ${plural(entries.length, "урок", "урока", "уроков")} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. Темы и домашние задания будут отправлены в электронный журнал.`,
-        okLabel: "Сохранить на сервер",
-        danger: true,
-      });
+      const ok = await showSavePreview("plan", entries);
       if (!ok) return;
     }
     state.saving = true;
@@ -7377,6 +7760,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const lesson = state.planLessons.find((l) => l.uuid === lessonId);
       try {
         const detail = await loadLessonDetail(lessonId);
+        const lateConflict = lessonFieldConflict(detail, lesson, fields);
+        if (lateConflict) {
+          const err = new Error(`${lateConflict.label} изменилось в другом месте: сейчас «${lateConflict.server}»`);
+          err.status = 409;
+          throw err;
+        }
         const body = {
           uuid: detail.uuid,
           type: fields.type !== undefined ? fields.type || null : detail.type,
@@ -7397,7 +7786,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         done++;
       } catch (err) {
         failed++;
-        lastErr = err;
+        lastErr = isLikelyConflict(err)
+          ? new Error("Данные изменились в другом месте. Нажмите «Обновить» и проверьте черновик.")
+          : err;
         await audit({ method: "PUT", path: `/classes/${state.active.classId}/lessons/${lessonId}`, error: err.message });
         if (err?.name === "AuthError") {
           state.authError = true;
@@ -7616,15 +8007,28 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   async function saveFinalChanges() {
-    if (state.saving || !state.finalChanges.size) return;
-    const periods = [...new Set([...state.finalChanges.keys()].map((k) => k.split(":")[1]))];
+    if (state.saving || state.saveChecking || !state.finalChanges.size) return;
+    const entries = [...state.finalChanges.entries()];
+    const periods = [...new Set(entries.map(([key]) => key.split(":")[1]))];
+    state.saveChecking = true;
+    renderMain();
+    let conflicts = [];
+    try {
+      conflicts = await preflightFinalChanges(entries, periods);
+    } catch (err) {
+      state.saveChecking = false;
+      renderMain();
+      saveCheckFailed(err);
+      return;
+    }
+    state.saveChecking = false;
+    renderMain();
+    if (conflicts.length) {
+      await resolveSaveConflicts(conflicts);
+      return;
+    }
     if (state.settings.confirmSave) {
-      const ok = await confirmDialog({
-        title: "Сохранить итоговые на сервере?",
-        sub: `Периоды: ${periods.map(periodLabel).join(", ")}. Итоговые будут отправлены в электронный журнал.`,
-        okLabel: "Сохранить на сервер",
-        danger: true,
-      });
+      const ok = await showSavePreview("finals", entries);
       if (!ok) return;
     }
     state.saving = true;
@@ -7652,7 +8056,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         done++;
       } catch (err) {
         failed++;
-        lastErr = err;
+        lastErr = isLikelyConflict(err)
+          ? new Error("Данные изменились в другом месте. Нажмите «Обновить» и проверьте черновик.")
+          : err;
         if (err?.name === "AuthError") {
           state.authError = true;
           break;
