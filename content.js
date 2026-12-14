@@ -37,7 +37,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.16";
+    return "1.18.17";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -763,6 +763,9 @@
     hotCol: null,
     modal: null,
     drawer: null,
+    copyLessonId: null,
+    copySources: [],
+    copyToken: 0,
     toast: null,
     audit: [],
     loginPoll: null,
@@ -1320,6 +1323,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .bulk-date-row.active .n, .bulk-date-row.active .d, .bulk-date-row.active .num, .bulk-date-row.active .w { color: var(--primary-text); }
 .bulk-date-row.active .d { font-weight: 700; }
 .bulk-dates-empty { padding: 12px 10px; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.drawer-copy-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.drawer-copy-row .muted { font-size: 11px; }
+.copy-fields { display: flex; gap: 8px 16px; flex-wrap: wrap; margin: 12px 0; }
+.copy-check { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text); cursor: pointer; }
+.copy-check input { width: 15px; height: 15px; accent-color: var(--primary); }
+.copy-preview { border: 1px solid var(--line); border-radius: 11px; background: var(--surface2); padding: 11px 12px; }
+.copy-preview-head { font-size: 11px; color: var(--muted); margin-bottom: 8px; }
+.copy-preview-row { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 10px; padding: 5px 0; border-top: 1px solid var(--line2); font-size: 12px; line-height: 1.4; }
+.copy-preview-row:first-of-type { border-top: 0; padding-top: 0; }
+.copy-preview-row b { color: var(--muted); font-weight: 600; }
+.copy-preview-row span { overflow-wrap: anywhere; }
+.copy-preview-empty { color: var(--muted); font-size: 12px; padding: 6px 0; }
+.copy-loading { display: flex; align-items: center; gap: 9px; padding: 10px 0 2px; color: var(--muted); font-size: 13px; }
 .modal.modal-card {
   width: calc(100vw * var(--ui-zoom-inv, 1) - 40px);
   max-height: calc(100vh * var(--ui-zoom-inv, 1) - 40px);
@@ -1606,6 +1622,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 @media (max-width: 700px) {
   .bulk-plan-grid { grid-template-columns: 1fr; gap: 10px; }
   .bulk-dates { max-height: 150px; }
+  .copy-preview-row { grid-template-columns: 96px minmax(0, 1fr); gap: 7px; font-size: 11.5px; }
   .app-mobile .modal { width: calc(100vw * var(--ui-zoom-inv, 1)); max-height: calc(100vh * var(--ui-zoom-inv, 1)); border-radius: 0; padding: 16px; }
   .app-mobile .drawer { width: calc(100vw * var(--ui-zoom-inv, 1)); }
   .app-mobile .modal .actions { flex-wrap: wrap; }
@@ -4966,6 +4983,210 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return lesson[field];
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Копирование данных урока                                           */
+  /* ------------------------------------------------------------------ */
+
+  function copySourceValue(source, field) {
+    if (!source?.lesson) return "";
+    if (source.same) return planValue(source.lesson, field) || "";
+    return source.lesson[field] || "";
+  }
+
+  function copySameLessonSources(target) {
+    const active = state.active || {};
+    return (state.planLessons || [])
+      .filter((l) => l.uuid !== target.uuid && l.start_ts < target.start_ts)
+      .filter((l) => ["topic", "homework", "type"].some((field) => copySourceValue({ same: true, lesson: l }, field)))
+      .slice(-10)
+      .reverse()
+      .map((l) => ({
+        id: `same:${l.uuid}`,
+        same: true,
+        lesson: l,
+        classLabel: active.classLabel || "Этот класс",
+        subjectName: active.subjectName || "",
+        groupName: active.groupName || "",
+        date: l.start_ts,
+        number: l.number,
+      }));
+  }
+
+  function copyParallelCandidates() {
+    const active = state.active;
+    if (!active) return [];
+    const seen = new Set();
+    const all = [...(state.allAssignments || []), ...(state.assignments || [])];
+    return all.filter((a) => {
+      if (!a || !a.classId || !a.subjectId || a.classId === active.classId) return false;
+      if (String(a.classLevel) !== String(active.classLevel)) return false;
+      if (active.subjectUuid ? a.subjectUuid !== active.subjectUuid : a.subjectName !== active.subjectName) return false;
+      const key = `${a.classId}:${a.subjectId}:${a.groupId || ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
+  }
+
+  async function collectCopySources(target, token) {
+    const same = copySameLessonSources(target);
+    const candidates = copyParallelCandidates();
+    const parallel = [];
+    await mapLimit(candidates, 3, async (a) => {
+      try {
+        const data = await api(
+          `/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/lessons?quarter=${state.quarter}&group_id=${a.groupId}`
+        );
+        const lessons = (Array.isArray(data) ? data : [])
+          .filter((l) => l && l.uuid !== target.uuid && ((l.topic || "").trim() || (l.homework || "").trim() || l.type))
+          .sort((x, y) => Math.abs(x.start_ts - target.start_ts) - Math.abs(y.start_ts - target.start_ts));
+        lessons.slice(0, 2).forEach((l) => {
+          parallel.push({
+            id: `parallel:${a.classId}:${a.subjectId}:${a.groupId || ""}:${l.uuid}`,
+            same: false,
+            lesson: l,
+            classLabel: a.classLabel || "Параллельный класс",
+            subjectName: a.subjectName || "",
+            groupName: a.groupName || "",
+            date: l.start_ts,
+            number: l.number,
+          });
+        });
+      } catch {}
+    });
+    if (token !== state.copyToken || state.copyLessonId !== target.uuid) return null;
+    parallel.sort((a, b) => a.date - b.date || a.classLabel.localeCompare(b.classLabel, "ru"));
+    return [...same, ...parallel];
+  }
+
+  function copySourceLabel(source) {
+    const group = source.groupName && source.groupName !== "класс" ? ` · группа ${source.groupName}` : "";
+    return `${source.same ? "Этот класс" : source.classLabel}${group} · ${fmtDate(source.date)} · ${lessonNumberLabel(source.number)}`;
+  }
+
+  function copyPreviewHtml(source) {
+    if (!source) return `<div class="copy-preview-empty">Выберите источник.</div>`;
+    const rows = [
+      ["Тема урока", copySourceValue(source, "topic")],
+      ["Домашнее задание", copySourceValue(source, "homework")],
+      ["Вид урока", LESSON_TYPES[copySourceValue(source, "type")] || copySourceValue(source, "type")],
+    ];
+    return `
+      <div class="copy-preview-head">${esc(copySourceLabel(source))}</div>
+      ${rows.map(([label, value]) => `<div class="copy-preview-row"><b>${esc(label)}</b><span>${value ? esc(value) : "<i class=\"muted\">не заполнено</i>"}</span></div>`).join("")}
+    `;
+  }
+
+  function copySourceOptions(sources) {
+    const group = (title, list) => list.length
+      ? `<optgroup label="${esc(title)}">${list.map((s) => `<option value="${esc(s.id)}">${esc(copySourceLabel(s))}</option>`).join("")}</optgroup>`
+      : "";
+    return group("Этот класс — предыдущие уроки", sources.filter((s) => s.same)) +
+      group("Параллельные классы", sources.filter((s) => !s.same));
+  }
+
+  function renderCopyLessonBody(sources) {
+    if (!sources.length) {
+      return `<div class="copy-preview-empty">Не нашлось предыдущих или параллельных уроков с заполненной темой, домашним заданием или видом урока.</div>
+        <div class="muted" style="font-size:11.5px;margin-top:10px">Можно заполнить урок вручную или использовать массовое заполнение плана.</div>`;
+    }
+    return `
+      <div class="field">
+        <label>Источник</label>
+        <select class="select" id="copy-source" data-act="copy-source">${copySourceOptions(sources)}</select>
+      </div>
+      <div class="copy-fields">
+        <label class="copy-check"><input type="checkbox" id="copy-topic" data-act="copy-field" checked> Тема урока</label>
+        <label class="copy-check"><input type="checkbox" id="copy-homework" data-act="copy-field" checked> Домашнее задание</label>
+        <label class="copy-check"><input type="checkbox" id="copy-type" data-act="copy-field"> Вид урока</label>
+      </div>
+      <div class="copy-preview" id="copy-preview">${copyPreviewHtml(sources[0])}</div>
+      <div class="muted" style="font-size:11.5px;margin-top:10px">Отметки, комментарии и сообщения родителям не копируются. Выбранные поля попадут в черновик урока — проверьте их и нажмите «Применить».</div>
+    `;
+  }
+
+  function refreshCopyPreview() {
+    const box = shadow.getElementById("copy-preview");
+    if (!box) return;
+    const id = shadow.getElementById("copy-source")?.value;
+    box.innerHTML = copyPreviewHtml(state.copySources.find((s) => s.id === id));
+  }
+
+  async function openCopyLessonModal(lessonId) {
+    const target = (state.planLessons || []).find((l) => l.uuid === lessonId);
+    if (!target) return;
+    const token = ++state.copyToken;
+    state.copyLessonId = lessonId;
+    state.copySources = [];
+    state.modal = {
+      title: "Скопировать в урок",
+      sub: `${state.active?.classLabel || ""} · ${fmtDate(target.start_ts)} · ${lessonNumberLabel(target.number)}`,
+      body: `<div class="copy-loading">${ic("refresh", 15)} Подбираем предыдущие и параллельные уроки…</div>`,
+      cancelLabel: "Отмена",
+      onCancel: () => {
+        state.copyToken++;
+        state.copyLessonId = null;
+      },
+    };
+    renderModal();
+    const sources = await collectCopySources(target, token);
+    if (token !== state.copyToken || state.copyLessonId !== lessonId) return;
+    state.copySources = sources;
+    state.modal = {
+      title: "Скопировать в урок",
+      sub: `${state.active?.classLabel || ""} · ${fmtDate(target.start_ts)} · ${lessonNumberLabel(target.number)}`,
+      body: renderCopyLessonBody(sources),
+      okLabel: "Заполнить",
+      onOk: sources.length ? applyCopyLesson : null,
+      cancelLabel: "Отмена",
+      onCancel: () => {
+        state.copyToken++;
+        state.copyLessonId = null;
+      },
+    };
+    renderModal();
+  }
+
+  function applyCopyLesson() {
+    const target = (state.planLessons || []).find((l) => l.uuid === state.copyLessonId);
+    const id = shadow.getElementById("copy-source")?.value;
+    const source = state.copySources.find((s) => s.id === id);
+    if (!target || !source) {
+      toast("Выберите урок-источник", "err");
+      return false;
+    }
+    const fields = {};
+    const take = (field, checkboxId) => {
+      if (!shadow.getElementById(checkboxId)?.checked) return;
+      const value = String(copySourceValue(source, field) || "").trim();
+      if (value) fields[field] = value;
+    };
+    take("topic", "copy-topic");
+    take("homework", "copy-homework");
+    take("type", "copy-type");
+    if (!Object.keys(fields).length) {
+      toast("В выбранном уроке нет заполненных полей для копирования", "err");
+      return false;
+    }
+    const prev = state.lessonChanges.get(target.uuid) || {};
+    withHistory(`копирование · ${fmtDate(target.start_ts)}`, () => {
+      state.lessonChanges.set(target.uuid, { ...prev, ...fields });
+    });
+    scheduleDraftSave();
+    const setDrawer = (id, value) => {
+      const el = shadow.getElementById(id);
+      if (el) el.value = value;
+    };
+    if (fields.topic !== undefined) setDrawer("dr-topic", fields.topic);
+    if (fields.homework !== undefined) setDrawer("dr-homework", fields.homework);
+    if (fields.type !== undefined) setDrawer("dr-type", fields.type);
+    state.copyLessonId = null;
+    state.copyToken++;
+    renderMain();
+    toast("Поля перенесены в урок. Проверьте и нажмите «Применить».", "ok");
+    return true;
+  }
+
   function renderPlanView() {
     const a = state.active;
     if (!a) return renderNoAssignments();
@@ -5044,7 +5265,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
     return `
       <div class="drawer-back" data-act="drawer-close"></div>
-      <div class="drawer" role="dialog">
+      <div class="drawer" role="dialog" data-lesson="${l.uuid}">
         <header>
           <div class="grow">
             <h3>${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}</h3>
@@ -5056,6 +5277,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <div class="split">
             <div class="field"><label>№ урока</label><input class="inp" id="dr-number" type="number" min="1" value="${esc(l.number || "")}"></div>
             <div class="field"><label>Вид урока</label><select class="select" id="dr-type"><option value="">обычный</option>${Object.entries(LESSON_TYPES).map(([k, v]) => `<option value="${k}" ${k === type ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+          </div>
+          <div class="drawer-copy-row">
+            <button class="btn sm" data-act="lesson-copy-open" data-uuid="${l.uuid}">${ic("copy", 14)} Скопировать из другого урока</button>
+            <span class="muted">Тема, домашнее задание и вид урока · отметки не копируются</span>
           </div>
           <div class="field"><label>Тема урока</label><textarea class="inp" id="dr-topic" rows="4" placeholder="Например: Квадратные корни и их свойства">${esc(topic)}</textarea></div>
           <div class="field"><label>Домашнее задание</label><textarea class="inp" id="dr-homework" rows="3" placeholder="§6: №1.401; №1.390">${esc(hw)}</textarea></div>
@@ -6273,8 +6498,40 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Модальные окна и тосты                                             */
   /* ------------------------------------------------------------------ */
 
+  function captureDrawerForm() {
+    const drawer = modalLayer?.querySelector(".drawer");
+    if (!drawer) return null;
+    const value = (id) => drawer.querySelector(`#${id}`)?.value;
+    return {
+      lessonId: drawer.dataset.lesson || "",
+      number: value("dr-number"),
+      type: value("dr-type"),
+      topic: value("dr-topic"),
+      homework: value("dr-homework"),
+      target: value("dr-target"),
+      comment: value("dr-comment"),
+      message: value("dr-message"),
+    };
+  }
+
+  function restoreDrawerForm(form) {
+    if (!form || !state.drawer || form.lessonId !== state.drawer.lessonId) return;
+    const set = (id, value) => {
+      const el = shadow.getElementById(id);
+      if (el && value !== undefined) el.value = value;
+    };
+    set("dr-number", form.number);
+    set("dr-type", form.type);
+    set("dr-topic", form.topic);
+    set("dr-homework", form.homework);
+    set("dr-target", form.target);
+    set("dr-comment", form.comment);
+    set("dr-message", form.message);
+  }
+
   function renderModal() {
     if (!modalLayer) return;
+    const drawerForm = captureDrawerForm();
     let html = "";
     if (state.modal) {
       const m = state.modal;
@@ -6294,6 +6551,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (l) html += renderLessonDrawer(l);
     }
     modalLayer.innerHTML = html;
+    restoreDrawerForm(drawerForm);
   }
 
   function closeModal() {
@@ -6792,6 +7050,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "plan-open":
         openPlanDrawer(el.dataset.uuid);
         break;
+      case "lesson-copy-open":
+        openCopyLessonModal(el.dataset.uuid);
+        break;
       case "plan-bulk":
         openBulkPlanModal();
         break;
@@ -6848,7 +7109,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "modal-ok": {
         const fn = state.modal?.onOk;
         if (!fn) break;
-        fn();
+        if (fn() === false) break;
         if (state.modal) {
           state.modal = null;
           renderModal();
@@ -6933,6 +7194,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (dates) dates.innerHTML = bulkPlanDatesMarkup(el.value);
       const text = shadow.getElementById("bulk-text");
       if (text) syncBulkPlanActiveLine(text);
+      return;
+    }
+    if (el.dataset.act === "copy-source" || el.dataset.act === "copy-field") {
+      refreshCopyPreview();
       return;
     }
     if (el.dataset.act === "ui-scale-current") {
