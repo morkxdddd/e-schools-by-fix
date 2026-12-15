@@ -37,7 +37,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.17";
+    return "1.18.18";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -297,7 +297,6 @@
     const targets = [app, shadow?.getElementById("shell")].filter(Boolean);
     for (const el of targets) {
       el.style.setProperty("--ui-zoom", String(z));
-      el.style.setProperty("--ui-zoom-inv", String(1 / z));
       // Journal cells no longer multiply their own sizes: the whole app is scaled.
       el.style.setProperty("--journal-scale", "1");
     }
@@ -871,26 +870,25 @@ button { cursor: pointer; }
   --radius: 14px;
   --top-h: 62px;
   --ui-zoom: 1;
-  --ui-zoom-inv: 1;
+  flex: none;
   margin: auto;
-  width: min(calc(1480px * var(--ui-zoom-inv)), calc(100% * var(--ui-zoom-inv)));
-  height: min(calc(940px * var(--ui-zoom-inv)), calc(100% * var(--ui-zoom-inv)));
+  width: min(calc(1480px / var(--ui-zoom)), 100%);
+  height: min(calc(940px / var(--ui-zoom)), 100%);
   border-radius: 20px; overflow: hidden; display: grid;
   grid-template-columns: 238px minmax(0, 1fr);
   grid-template-rows: var(--top-h) minmax(0, 1fr);
   background: var(--bg); color: var(--text);
   box-shadow: 0 30px 80px rgba(8, 10, 24, .38), 0 2px 0 rgba(255,255,255,.06) inset;
   border: 1px solid var(--line);
-  transform: scale(var(--ui-zoom));
-  transform-origin: center center;
+  zoom: var(--ui-zoom);
   animation: appFade .18s ease;
   font: 13.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
 }
 @keyframes appFade { from { opacity: 0 } to { opacity: 1 } }
 .overlay.fullscreen { padding: 0; }
 .app.fullscreen {
-  width: calc(100% * var(--ui-zoom-inv, 1));
-  height: calc(100% * var(--ui-zoom-inv, 1));
+  width: 100%;
+  height: 100%;
   max-height: none; border-radius: 0; border: 0;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -1291,21 +1289,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .modal-back { position: fixed; inset: 0; z-index: 45; background: rgba(10, 12, 22, .5); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 20px; pointer-events: auto; }
 .modal {
   position: fixed; inset: 0; margin: auto; z-index: 46; height: fit-content; pointer-events: auto;
-  width: min(calc(600px * var(--ui-zoom-inv, 1)), calc(94vw * var(--ui-zoom-inv, 1)));
-  max-height: calc(88vh * var(--ui-zoom-inv, 1));
+  width: min(calc(600px / var(--ui-zoom, 1)), calc(94vw / var(--ui-zoom, 1)));
+  max-height: calc(88vh / var(--ui-zoom, 1));
   overflow: auto; background: var(--surface); color: var(--text);
   border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow-lg); padding: 20px;
-  transform: scale(var(--ui-zoom, 1)); transform-origin: center center;
+  zoom: var(--ui-zoom, 1);
   animation: modalIn .16s ease;
 }
 @keyframes modalIn {
-  from { opacity: 0; transform: scale(var(--ui-zoom, 1)) translateY(10px); }
-  to { opacity: 1; transform: scale(var(--ui-zoom, 1)); }
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
 }
 .modal h3 { margin: 0 0 4px; font-size: 17px; letter-spacing: -.3px; }
 .modal p.sub { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
 .modal.modal-wide {
-  width: min(calc(880px * var(--ui-zoom-inv, 1)), calc(94vw * var(--ui-zoom-inv, 1)));
+  width: min(calc(880px / var(--ui-zoom, 1)), calc(94vw / var(--ui-zoom, 1)));
 }
 .bulk-plan-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; margin-top: 2px; }
 .bulk-plan-editor .field { margin-top: 0; }
@@ -1337,8 +1335,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .copy-preview-empty { color: var(--muted); font-size: 12px; padding: 6px 0; }
 .copy-loading { display: flex; align-items: center; gap: 9px; padding: 10px 0 2px; color: var(--muted); font-size: 13px; }
 .modal.modal-card {
-  width: calc(100vw * var(--ui-zoom-inv, 1) - 40px);
-  max-height: calc(100vh * var(--ui-zoom-inv, 1) - 40px);
+  width: calc(100vw / var(--ui-zoom, 1) - 40px);
+  max-height: calc(100vh / var(--ui-zoom, 1) - 40px);
   padding: 30px 34px;
 }
 .modal.modal-card h3 { font-size: 22px; margin-bottom: 6px; }
@@ -1376,16 +1374,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .drawer-back { position: fixed; inset: 0; z-index: 42; background: rgba(10, 12, 22, .32); pointer-events: auto; }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: auto; z-index: 43;
-  width: min(calc(440px * var(--ui-zoom-inv, 1)), calc(92vw * var(--ui-zoom-inv, 1)));
-  height: calc(100% * var(--ui-zoom-inv, 1));
+  width: min(calc(440px / var(--ui-zoom, 1)), calc(92vw / var(--ui-zoom, 1)));
+  height: 100%;
   background: var(--surface); color: var(--text); border-left: 1px solid var(--line);
   box-shadow: -20px 0 50px rgba(10, 12, 22, .18); display: flex; flex-direction: column;
-  transform: scale(var(--ui-zoom, 1)); transform-origin: top right;
+  zoom: var(--ui-zoom, 1);
   animation: drawerIn .18s ease; pointer-events: auto;
 }
 @keyframes drawerIn {
-  from { transform: scale(var(--ui-zoom, 1)) translateX(24px); opacity: .6 }
-  to { transform: scale(var(--ui-zoom, 1)); opacity: 1 }
+  from { transform: translateX(24px); opacity: .6 }
+  to { transform: none; opacity: 1 }
 }
 .drawer header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .drawer header h3 { margin: 0; font-size: 15px; letter-spacing: -.2px; }
@@ -1525,8 +1523,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile {
   --top-h: 56px;
   --journal-scale: 1;
-  width: calc(100% * var(--ui-zoom-inv, 1));
-  height: calc(100% * var(--ui-zoom-inv, 1));
+  width: 100%;
+  height: 100%;
   max-height: none; margin: 0;
   border: 0; border-radius: 0;
   animation: none;
@@ -1623,8 +1621,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .bulk-plan-grid { grid-template-columns: 1fr; gap: 10px; }
   .bulk-dates { max-height: 150px; }
   .copy-preview-row { grid-template-columns: 96px minmax(0, 1fr); gap: 7px; font-size: 11.5px; }
-  .app-mobile .modal { width: calc(100vw * var(--ui-zoom-inv, 1)); max-height: calc(100vh * var(--ui-zoom-inv, 1)); border-radius: 0; padding: 16px; }
-  .app-mobile .drawer { width: calc(100vw * var(--ui-zoom-inv, 1)); }
+  .app-mobile .modal { width: calc(100vw / var(--ui-zoom, 1)); max-height: calc(100vh / var(--ui-zoom, 1)); border-radius: 0; padding: 16px; }
+  .app-mobile .drawer { width: calc(100vw / var(--ui-zoom, 1)); }
   .app-mobile .modal .actions { flex-wrap: wrap; }
   .app-mobile .modal-card .card-grid { grid-template-columns: 124px minmax(0, 1fr); gap: 8px 12px; font-size: 13px; }
   .emp-card { padding: 14px; }
@@ -1663,8 +1661,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
 /* Journal-only: hide the app chrome and leave the mark grid on screen. */
 .app.journal-only {
-  width: calc(100% * var(--ui-zoom-inv, 1));
-  height: calc(100% * var(--ui-zoom-inv, 1));
+  width: 100%;
+  height: 100%;
   max-height: none; border: 0; border-radius: 0;
   grid-template-rows: minmax(0, 1fr);
 }
