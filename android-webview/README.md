@@ -49,13 +49,13 @@ app/build/outputs/apk/release/app-release.apk
 Готовая подписанная release-сборка лежит рядом с README:
 
 ```text
-android-webview/ESPlus-1.18.18.apk
+android-webview/ESPlus-1.18.19.apk
 ```
 
 SHA-256:
 
 ```text
-7fed055ec83f6350b7e496ea5aecd43aafe596a4d146efe3c6a9b09aaa2cf546
+3018d1e6f1911b760ce7ee8901637cc6d4dfbe51e09717945fd9780fbbfebae0
 ```
 
 Сертификат подписи (SHA-256):
@@ -100,7 +100,7 @@ cd android-webview
 
 ## Если вход открывается в Chrome
 
-Нужна сборка **1.11.1** или новее (актуальная — 1.18.18): в ней сервер входа
+Нужна сборка **1.11.1** или новее (актуальная — 1.18.19): в ней сервер входа
 `oauth.rios.unibel.by` разрешён внутри WebView. Если установлена старая
 версия, удалите её и поставьте новый APK. После входа не закрывайте
 приложение: сессия сохраняется в WebView, а расширение подхватывает её
