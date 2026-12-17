@@ -37,7 +37,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.18";
+    return "1.18.19";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
