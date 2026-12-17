@@ -1366,6 +1366,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .perf-matrix thead .perf-subject { z-index: 3; background: var(--surface2); }
 .perf-matrix tbody .perf-subject b { display: block; font-size: 12.5px; font-weight: 700; }
 .perf-matrix tbody .perf-subject .muted { display: block; font-size: 10.5px; line-height: 1.3; }
+.perf-matrix tbody .perf-subject .perf-avg { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 6px; border-radius: 6px; background: var(--surface2); color: var(--muted); font-size: 10.5px; font-weight: 500; line-height: 1.35; }
+.perf-matrix tbody .perf-subject .perf-avg .v { display: inline; color: var(--text); font-size: 11px; font-weight: 700; }
 .perf-matrix tbody tr:last-child th, .perf-matrix tbody tr:last-child td { border-bottom: 0; }
 .perf-cell { min-width: 44px; }
 .perf-cell-marks { display: flex; align-items: center; justify-content: center; gap: 2px; }
@@ -3962,6 +3964,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         if (!byDate.has(key)) byDate.set(key, []);
         byDate.get(key).push(x);
       }
+      const subjectAverage = s.error ? "" : avgOf((s.marks || []).map((x) => x.mark));
       const cells = s.error
         ? `<td class="perf-cell" colspan="${columns.length}"><span class="muted">Ошибка: ${esc(s.error)}</span></td>`
         : columns.map((d) => {
@@ -3974,7 +3977,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             .map((x) => `<span class="chip ${toneForMark(x.mark?.mark)}">${esc(x.mark?.mark || "")}</span>`)
             .join("")}</div></td>`;
         }).join("");
-      return `<tr><th class="perf-subject"><b>${esc(s.name)}</b>${s.teacher ? `<span class="muted">${esc(s.teacher)}</span>` : ""}${s.classLabel ? `<span class="muted">${esc(s.classLabel)}</span>` : ""}</th>${cells}</tr>`;
+      return `<tr><th class="perf-subject"><b>${esc(s.name)}</b>${s.teacher ? `<span class="muted">${esc(s.teacher)}</span>` : ""}${s.classLabel ? `<span class="muted">${esc(s.classLabel)}</span>` : ""}${!s.error ? `<span class="perf-avg">Средний балл <span class="v">${esc(subjectAverage || "—")}</span></span>` : ""}</th>${cells}</tr>`;
     }).join("");
     return `<div class="perf-matrix-wrap${full ? " perf-matrix-full" : ""}"><table class="perf-matrix">
       <thead><tr><th class="perf-subject">Предмет</th>${head}</tr></thead>
