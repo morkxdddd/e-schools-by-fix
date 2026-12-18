@@ -20,6 +20,26 @@
   повторяется один раз; `POST`/`PUT`/`DELETE` не повторяются, чтобы не
   создать дубль.
 
+### Вход и автовход
+
+При отсутствии сессии `staff.e-schools.by` перенаправляет на
+`/api/v1/admin/auth/login/employee`, а затем на официальную страницу входа
+`https://oauth.rios.unibel.by/Account/Login`. Форма отправляется методом `POST`
+на `/Account/Login` и содержит поля `Input.Username`, `Input.Password`,
+`Input.ReturnUrl`, `Input.Button=login` и `__RequestVerificationToken`.
+
+Скрипт расширения `login.js` работает только на `oauth.rios.unibel.by`:
+
+- по галочке «Запомнить логин и пароль на этом компьютере» сохраняет логин
+  и пароль (открытым текстом) в `chrome.storage.local` под ключом
+  `esplus.autologin.v1`;
+- на повторном заходе подставляет сохранённые данные в форму и отправляет её;
+- ключ `esplus.autologin.attempt.v1` не даёт повторять неудачную попытку
+  по кругу; после ошибки вход останавливается до ручного ввода;
+- после успешного входа `content.js` на `staff.e-schools.by` очищает метку
+  попытки; явный выход с сайта (`data-testid="logout"`) выключает автовход
+  и удаляет сохранённые данные.
+
 ## Роли
 
 `GET /admin/auth/me` возвращает `roles`. В рабочей учётной записи наблюдались

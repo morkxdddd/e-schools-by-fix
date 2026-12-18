@@ -28,6 +28,8 @@
   const UPDATE_INTERVAL = 24 * 60 * 60 * 1000;
   const UPDATE_TIMEOUT = 8000;
   const DRAFT_PREFIX = "esplus.draft.v1.";
+  const AUTOLOGIN_KEY = "esplus.autologin.v1";
+  const AUTOLOGIN_ATTEMPT_KEY = "esplus.autologin.attempt.v1";
   const DRAFT_SCHEMA = 1;
   const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000;
   const DRAFT_DEBOUNCE = 1000;
@@ -493,6 +495,117 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Автовход (логин и пароль на странице входа РИОС)                    */
+  /* ------------------------------------------------------------------ */
+
+  function autologinRecord() {
+    return state.autologin && typeof state.autologin === "object" ? state.autologin : null;
+  }
+
+  async function clearAutologinAttempt() {
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        await chrome.storage.local.remove(AUTOLOGIN_ATTEMPT_KEY);
+      }
+    } catch {}
+  }
+
+  async function loadAutologin() {
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        const data = await chrome.storage.local.get(AUTOLOGIN_KEY);
+        const rec = data?.[AUTOLOGIN_KEY];
+        state.autologin = rec && typeof rec === "object" ? rec : null;
+        // If the session is already active, the previous OAuth attempt succeeded.
+        if (token()) await clearAutologinAttempt();
+      }
+    } catch {}
+    state.autologinLoaded = true;
+  }
+
+  async function saveAutologinRecord(record) {
+    const next = record && typeof record === "object"
+      ? record
+      : { enabled: false, updatedAt: Date.now() };
+    state.autologin = next;
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        await chrome.storage.local.set({ [AUTOLOGIN_KEY]: next });
+      }
+    } catch {}
+  }
+
+  async function saveAutologinFromSettings() {
+    const login = (shadow.getElementById("autologin-login")?.value || "").trim();
+    const passwordInput = shadow.getElementById("autologin-password")?.value || "";
+    const existing = autologinRecord();
+    const hasExisting = !!(existing?.enabled !== false && existing?.login && existing?.password);
+    if (!login) {
+      toast("Введите логин", "err");
+      shadow.getElementById("autologin-login")?.focus();
+      return;
+    }
+    if (!passwordInput && !(hasExisting && existing.login === login)) {
+      toast("Введите пароль", "err");
+      shadow.getElementById("autologin-password")?.focus();
+      return;
+    }
+    const now = Date.now();
+    const next = {
+      enabled: true,
+      login,
+      password: passwordInput || existing.password,
+      savedAt: hasExisting && existing.login === login && existing.password === (passwordInput || existing.password)
+        ? existing.savedAt || now
+        : now,
+      updatedAt: now,
+      failedAt: 0,
+    };
+    await saveAutologinRecord(next);
+    await clearAutologinAttempt();
+    renderMain();
+    toast("Логин и пароль сохранены для автовхода", "ok");
+  }
+
+  async function toggleAutologin() {
+    const rec = autologinRecord();
+    const enabled = rec ? rec.enabled !== false : true;
+    const now = Date.now();
+    if (enabled) {
+      await saveAutologinRecord({ enabled: false, updatedAt: now });
+      await clearAutologinAttempt();
+      toast("Автовход выключен, сохранённые данные удалены");
+    } else {
+      await saveAutologinRecord({ ...(rec || {}), enabled: true, updatedAt: now, failedAt: 0 });
+      await clearAutologinAttempt();
+      toast("Автовход включён");
+    }
+    renderMain();
+  }
+
+  async function forgetAutologin() {
+    await saveAutologinRecord({ enabled: false, updatedAt: Date.now() });
+    await clearAutologinAttempt();
+    renderMain();
+    toast("Сохранённый вход удалён");
+  }
+
+  function onSiteLogoutClick(e) {
+    const target = e.target instanceof Element ? e.target.closest('[data-testid="logout"], [data-act="site-logout"]') : null;
+    if (!target) return;
+    // An explicit logout must not be immediately undone by autologin on the next visit.
+    // Start the storage write in the capture phase, before the site navigates away.
+    const next = { enabled: false, updatedAt: Date.now() };
+    state.autologin = next;
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) {
+        const pending = chrome.storage.local.set({ [AUTOLOGIN_KEY]: next, [AUTOLOGIN_ATTEMPT_KEY]: null });
+        if (pending && typeof pending.catch === "function") pending.catch(() => {});
+      }
+    } catch {}
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Локальные роли                                                     */
   /* ------------------------------------------------------------------ */
 
@@ -652,6 +765,8 @@
     authTokenFailed: null,
     view: "dashboard",
     settingsTab: "main",
+    autologin: null,
+    autologinLoaded: false,
     update: null,
     updateChecking: false,
     updateError: null,
@@ -6310,7 +6425,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const data = await res.json();
       const latest = String(data.tag_name || "").replace(/^v/i, "").trim();
       if (!latest) throw new Error("не удалось определить версию");
-      const asset = Array.isArray(data.assets) ? data.assets.find((a) => /\.zip$/i.test(a.name || "")) : null;
+      const zipName = `ESPlus-${latest}.zip`;
+      const asset = Array.isArray(data.assets) ? data.assets.find((a) => String(a.name || "") === zipName) : null;
       const next = {
         checkedAt: Date.now(),
         latest,
@@ -6341,6 +6457,44 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const cached = await readUpdateCache();
     if (cached) state.update = cached;
     setTimeout(() => checkForUpdates(false), 1800);
+  }
+
+  function renderAutologinPanel() {
+    if (MOBILE_SHELL) return "";
+    const rec = autologinRecord();
+    const enabled = rec ? rec.enabled !== false : true;
+    const hasCreds = !!(rec && rec.enabled !== false && rec.login && rec.password);
+    const failed = !!(rec && rec.enabled !== false && rec.failedAt);
+    const savedAt = hasCreds && rec.updatedAt
+      ? new Date(rec.updatedAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+      : "";
+    const detail = hasCreds
+      ? `Сохранён логин: ${rec.login}${savedAt ? " · " + savedAt : ""}`
+      : enabled
+        ? "Логин и пароль ещё не сохранены"
+        : "Автовход выключен, сохранённые данные удалены";
+    return `<div class="panel" style="grid-column:1/-1" id="autologin-panel">
+      <h3>Автовход</h3>
+      <p class="sub">Логин и пароль сохраняются локально в chrome.storage.local этого браузера и не синхронизируются. Расширение подставляет их на официальной странице входа oauth.rios.unibel.by и само нажимает «Вход».</p>
+      <div class="switch">
+        <div class="txt"><b>Автовход на staff.e-schools.by</b><span>${esc(detail)}</span></div>
+        <button class="toggle ${enabled ? "on" : ""}" data-act="autologin-toggle" aria-label="Автовход"></button>
+      </div>
+      ${failed ? `<div class="pill warn" style="margin-top:8px">Последний автоматический вход не удался. Введите логин и пароль заново на странице входа — данные обновятся после входа.</div>` : ""}
+      <details style="margin-top:10px">
+        <summary class="muted" style="cursor:pointer;font-size:12px">${hasCreds ? "Изменить сохранённые логин и пароль" : "Ввести логин и пароль вручную"}</summary>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+          <input class="inp" id="autologin-login" type="text" autocomplete="username" placeholder="Логин" value="${esc(hasCreds ? rec.login : "")}" style="width:190px">
+          <input class="inp" id="autologin-password" type="password" autocomplete="off" placeholder="${hasCreds ? "Новый пароль (необязательно)" : "Пароль"}" style="width:220px">
+          <button class="btn primary" data-act="autologin-save">Сохранить</button>
+        </div>
+        <p class="sub" style="margin:6px 0 0">При первом обычном входе данные также можно запомнить галочкой на странице входа. Пароль хранится в профиле браузера без шифрования и передаётся только официальной форме входа.</p>
+      </details>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        ${hasCreds ? `<button class="btn danger" data-act="autologin-forget">${ic("trash", 14)} Забыть сохранённый вход</button>` : ""}
+        <button class="btn" data-act="open-site">${ic("logout", 14)} Открыть сайт</button>
+      </div>
+    </div>`;
   }
 
   function renderSettingsView() {
@@ -6391,6 +6545,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <button class="btn" data-act="refresh">${ic("refresh", 14)} Обновить данные</button>
           </div>
         </div>
+
+        ${renderAutologinPanel()}
 
         <div class="panel">
           <h3>Сохранение</h3>
@@ -6697,6 +6853,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       syncJournalStatus();
     });
     document.addEventListener("keydown", onGridKey, true);
+    document.addEventListener("click", onSiteLogoutClick, true);
   }
 
   function onRolePasswordKey(e) {
@@ -7089,6 +7246,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         clearHistory();
         syncDraftAfterClear();
         renderMain();
+        break;
+      case "autologin-toggle":
+        void toggleAutologin();
+        break;
+      case "autologin-save":
+        void saveAutologinFromSettings();
+        break;
+      case "autologin-forget":
+        confirmDialog({
+          title: "Забыть сохранённый вход?",
+          sub: "Логин и пароль будут удалены из этого браузера, автовход выключится.",
+          okLabel: "Забыть",
+          danger: true,
+        }).then((ok) => {
+          if (ok) void forgetAutologin();
+        });
         break;
       case "set-setting": {
         const key = el.dataset.key;
@@ -8549,6 +8722,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   async function init() {
     await loadAudit();
+    await loadAutologin();
     mount();
     hookEvents();
     void cleanupDrafts();

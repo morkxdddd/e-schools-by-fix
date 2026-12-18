@@ -11,11 +11,19 @@
     "128": "icons/icon128.png"
   },
   "permissions": ["storage"],
-  "host_permissions": ["https://staff.e-schools.by/*"],
+  "host_permissions": [
+    "https://staff.e-schools.by/*",
+    "https://oauth.rios.unibel.by/*"
+  ],
   "content_scripts": [
     {
       "matches": ["https://staff.e-schools.by/*"],
       "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://oauth.rios.unibel.by/Account/Login*"],
+      "js": ["login.js"],
       "run_at": "document_idle"
     }
   ],
