@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ru" data-base="{{BASE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Безопасность, данные и ограничения — Электронный журнал+</title>
+<meta name="description" content="Что делает сайт ЭЖ+, какие разрешения запрашивает расширение для Chrome, как устроен автовход, что хранится локально и какие ограничения есть у проекта.">
+<link rel="canonical" href="{{SITE_URL}}bezopasnost/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Безопасность, данные и ограничения — Электронный журнал+">
+<meta property="og:description" content="Что делает сайт ЭЖ+, какие разрешения запрашивает расширение для Chrome, как устроен автовход, что хранится локально и какие ограничения есть у проекта.">
+<meta property="og:url" content="{{SITE_URL}}bezopasnost/">
+
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141E" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="{{BASE}}assets/img/icon-128.png">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('esplus-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.setAttribute('data-theme',t)}catch(e){d.setAttribute('data-theme','light')}})();</script>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{BASE}}assets/css/site.css">
+</head>
+<body id="top">
+<a class="skip-link" href="#main">К содержанию</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="{{BASE}}" aria-label="Электронный журнал+ — на главную">
+      <img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt="">
+      <span class="brand-long">Электронный журнал+</span>
+      <span class="brand-short" aria-hidden="true">ЭЖ+</span>
+    </a>
+    <nav class="site-nav" aria-label="Основная навигация">
+        <a href="{{BASE}}#what">Что это</a>
+        <a href="{{BASE}}#features">Возможности</a>
+        <a href="{{BASE}}#install">Установка</a>
+        <a href="{{BASE}}#security">Безопасность</a>
+        <a href="{{BASE}}#faq">Вопросы</a>
+    </nav>
+    <div class="header-actions">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема">
+        <svg class="i-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.2 14.2A8.2 8.2 0 0 1 9.8 3.8a8.2 8.2 0 1 0 10.4 10.4Z"/></svg>
+        <svg class="i-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6 6.2 6.2M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      </button>
+      <a class="btn btn-primary header-cta" href="{{BASE}}#install">Установить</a>
+      <button class="btn btn-outline menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        Меню <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="mobile-menu" id="mobile-menu" data-mobile-menu hidden>
+    <div class="mobile-menu-inner">
+      <nav aria-label="Мобильное меню">
+        <a class="mm-link" href="{{BASE}}#what">Что это <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#features">Возможности <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#install">Установка <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#security">Безопасность <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#faq">Вопросы <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <p class="mm-title">Страницы</p>
+          <a class="mm-link" href="{{BASE}}ustanovka/chrome/">Установка в Chrome <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}ustanovka/android/">Установка на Android <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}kak-polzovatsya/">Как пользоваться <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}dlya-zavucha/">Завучу <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}bezopasnost/" aria-current="page">Безопасность и данные <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}voprosy/">Вопросы и решение проблем <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+      </nav>
+      <a class="btn btn-primary btn-lg btn-block" href="{{BASE}}#install">Установить</a>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="page-head">
+      <div class="wrap">
+        <nav aria-label="Хлебные крошки"><ol class="crumbs"><li><a href="{{BASE}}">Главная</a></li><li><span aria-current="page">Безопасность</span></li></ol></nav>
+        <h1>Безопасность, данные и ограничения</h1>
+        <p class="lead">Что делает этот сайт, какие разрешения есть у расширения, как устроен автовход и что хранится локально — без обещаний «полной безопасности».</p>
+        <div class="page-meta"><span class="tag tag--blue">Chrome {{CHROME_VERSION}}</span><span class="tag">Android {{ANDROID_VERSION}}</span><span class="tag num">Проверено {{UPDATED_AT}}</span></div>
+      </div>
+    </div>
+    <div class="doc">
+      <div class="wrap spread doc-layout">
+        <div class="doc-body">
+<section class="doc-section" id="site">
+          <h2>Этот сайт</h2>
+          <p>Сайт статический: HTML, стили, скрипты и шрифты лежат рядом, на том же домене. На сайте нет аналитики, счётчиков, рекламы, сторонних шрифтов и CDN. Cookie он не ставит.</p>
+          <ul class="list">
+            <li>Выбранная тема оформления хранится в <code>localStorage</code> вашего браузера и никуда не отправляется.</li>
+            <li>Файлы для скачивания отдаются с этого сайта: это копии последнего проверенного релиза из GitHub, их можно сверить по контрольной сумме SHA-256.</li>
+            <li>Ссылки на GitHub ведут на внешний сайт, где действуют его собственные правила.</li>
+            <li>Демо-версии, демо-класса и форм обратной связи на сайте нет.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="extension">
+          <h2>Что расширение может в браузере</h2>
+          <p>В текущей сборке для Chrome расширение запрашивает только следующее:</p>
+          <dl class="spec">
+            <div class="spec-row"><dt>Хранилище расширения</dt><dd><code>storage</code> — чтобы держать настройки, черновики, роли, подгруппы, журнал действий и, если включён автовход, сохранённый логин и пароль локально.</dd></div>
+            <div class="spec-row"><dt><code>https://staff.e-schools.by/*</code></dt><dd>Доступ к журналу: расширение читает и отправляет данные через те же запросы, что и сам сайт.</dd></div>
+            <div class="spec-row"><dt><code>https://oauth.rios.unibel.by/*</code></dt><dd>Нужен для автовхода: добавить галочку на официальной странице входа и заполнить её. Остальные страницы сайта не затрагиваются.</dd></div>
+          </dl>
+          <p>Других разрешений в манифесте нет. Авторизация использует вашу текущую сессию сайта: отдельного токена проект не получает и не хранит.</p>
+        </section>
+
+        <section class="doc-section" id="autologin">
+          <h2>Автовход в Chrome</h2>
+          <p class="pen-note">Галочка автовхода включена по умолчанию. Не включайте автовход на общем компьютере.</p>
+          <ul class="list">
+            <li>На странице входа РИОС <code>oauth.rios.unibel.by/Account/Login</code> расширение добавляет под формой галочку «Запомнить логин и пароль на этом компьютере». Она включена по умолчанию.</li>
+            <li>Если её не снять, после входа логин и пароль сохраняются в <code>chrome.storage.local</code> этого браузера <strong>без шифрования</strong>.</li>
+            <li>При следующих заходах расширение подставляет их в официальную форму входа. Пароль получает только официальная форма на <code>oauth.rios.unibel.by</code>; сайт получает обычную сессию.</li>
+            <li>Если сохранённые данные не подошли, автовход останавливается и не повторяет попытки по кругу. После ручного входа сохранённые данные обновляются.</li>
+            <li>Отключить и удалить сохранённое: «Настройки → Основные → Автовход → Забыть сохранённый вход».</li>
+            <li>Явный выход из аккаунта на сайте отключает автовход и удаляет сохранённые логин и пароль.</li>
+            <li>Локальный пароль админ-панели хранится иначе — только в виде хэша PBKDF2 в <code>chrome.storage.local</code>.</li>
+          </ul>
+          <div class="callout">
+            <h3>Почему это важно на общем компьютере</h3>
+            <p>Сохранённые логин и пароль лежат в профиле браузера без шифрования. Любой, кто пользуется этим профилем, может войти под вашей учётной записью. На общем компьютере снимайте галочку автовхода или сразу нажимайте «Забыть сохранённый вход».</p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="android">
+          <h2>Android</h2>
+          <ul class="list">
+            <li>В приложении для Android <strong>автовхода нет</strong>: логин и пароль вводятся на официальной странице входа внутри приложения и не сохраняются приложением.</li>
+            <li>Черновики, настройки, роли и подгруппы хранятся локально на телефоне и не синхронизируются с компьютером.</li>
+            <li>Автоматической проверки и установки обновлений нет: новая версия APK ставится вручную поверх старой.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="storage">
+          <h2>Что и где хранится</h2>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Таблица: где хранятся данные">
+            <table class="table">
+              <thead><tr><th scope="col">Данные</th><th scope="col">Где</th><th scope="col">Сколько живёт</th></tr></thead>
+              <tbody>
+                <tr><td>Черновики отметок, плана и итоговых</td><td>В браузере или на телефоне</td><td class="muted">До 14 дней; удаляются после сохранения или отмены</td></tr>
+                <tr><td>Настройки и автовход (Chrome)</td><td><code>chrome.storage.local</code></td><td class="muted">До удаления расширения или очистки профиля</td></tr>
+                <tr><td>Локальные роли и подгруппы</td><td><code>chrome.storage.local</code></td><td class="muted">До сброса или удаления расширения</td></tr>
+                <tr><td>Локальный пароль админ-панели</td><td><code>chrome.storage.local</code>, только хэш PBKDF2</td><td class="muted">До сброса или удаления</td></tr>
+                <tr><td>Журнал действий (аудит)</td><td>Локально, в браузере</td><td class="muted">До удаления расширения</td></tr>
+                <tr><td>Оценки, темы, домашние задания, итоговые</td><td>Журнал на <code>staff.e-schools.by</code></td><td class="muted">По правилам сайта</td></tr>
+                <tr><td>Синхронизация между устройствами</td><td>Не ведётся</td><td class="muted">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small">Локальные данные пропадают, если удалить расширение или приложение либо очистить профиль браузера. Отметки и темы, уже сохранённые в журнале, при этом остаются на сайте.</p>
+        </section>
+
+        <section class="doc-section" id="updatecheck">
+          <h2>Проверка обновлений</h2>
+          <p>Расширение может проверять, вышла ли новая версия, запросом к <code>api.github.com</code>. Это обычный HTTP-запрос: токены, оценки и данные учеников в нём не передаются. Сайт школы в проверке не участвует. В приложении для Android такой проверки нет.</p>
+        </section>
+
+        <section class="doc-section" id="limits">
+          <h2>Ограничения и честные оговорки</h2>
+          <ul class="list">
+            <li>Тестового режима нет: сохранение сразу меняет настоящий журнал.</li>
+            <li>Синхронизации между устройствами нет, демо-класса тоже.</li>
+            <li>Права по-прежнему проверяет сайт. Локальные роли и подгруппы меняют только интерфейс.</li>
+            <li>Общий пароль админ-панели хранится в коде расширения и защищает от случайного переключения ролей, а не от целенаправленного доступа.</li>
+            <li>Расширение и приложение предоставляются как есть, без гарантий. Ответственность за данные, внесённые в журнал, лежит на пользователе.</li>
+          </ul>
+          <p class="pen-note">Ни одна из этих оговорок не отменяет главного: изменения уходят в журнал только после кнопки «Сохранить на сервер» и подтверждения.</p>
+        </section>
+
+        <section class="doc-section" id="status">
+          <h2>Официальность и лицензия</h2>
+          <p>ЭЖ+ — неофициальный проект. Он не связан с e-schools.by, РИОС, UNIBEL и школами; названия и товарные знаки принадлежат их владельцам. Исходный код можно посмотреть <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">на GitHub</a>, а лицензия разрешает только личное некоммерческое использование — это не свободная лицензия. Полный текст — в файле <a href="{{LICENSE_URL}}" target="_blank" rel="noopener noreferrer">LICENSE</a>.</p>
+          <div class="next-links">
+        <a href="{{BASE}}voprosy/"><span class="nl-t">Вопросы и решение проблем</span><span class="nl-d">Установка, работа с журналом, данные и платформы.</span></a>
+        <a href="{{BASE}}dlya-zavucha/"><span class="nl-t">Роли и админ-панель</span><span class="nl-d">Локальные роли, подгруппы и пароль админ-панели.</span></a>
+        <a href="{{BASE}}kak-polzovatsya/"><span class="nl-t">Как пользоваться ЭЖ+</span><span class="nl-d">Инструкция учителя: журнал, клавиши, планы, итоговые.</span></a>
+      </div>
+        </section>
+          <div class="back-row"><a class="link-more" href="{{BASE}}#security">Коротко о безопасности на главной</a><a class="link-more" href="{{BASE}}voprosy/">Вопросы и решение проблем</a></div>
+        </div>
+        <aside class="doc-aside">
+          <nav class="toc" aria-label="На этой странице" data-toc id="toc-security">
+        <p class="toc-title">На этой странице</p>
+        <ol>
+          <li><a href="#site">Этот сайт</a></li>
+          <li><a href="#extension">Разрешения расширения</a></li>
+          <li><a href="#autologin">Автовход в Chrome</a></li>
+          <li><a href="#android">Android</a></li>
+          <li><a href="#storage">Что и где хранится</a></li>
+          <li><a href="#updatecheck">Проверка обновлений</a></li>
+          <li><a href="#limits">Ограничения</a></li>
+          <li><a href="#status">Официальность и лицензия</a></li>
+        </ol>
+      </nav>
+          <div class="aside-card no-print">
+            <h3>Коротко</h3>
+            <p>Оценки и темы уходят в журнал на staff.e-schools.by. Настройки, черновики и роли — локально. Автовход в Chrome по умолчанию включён и хранит пароль без шифрования.</p>
+            <a class="btn btn-outline" href="{{BASE}}#security">Коротко на главной</a>
+          </div>
+        </aside>
+      </div>
+    </div>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <p class="footer-logo"><img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt=""><span>ЭЖ+</span></p>
+      <p class="footer-line">Неофициальный инструмент для учителей. Не заменяет staff.e-schools.by и не связан с e-schools.by, РИОС и школами.</p>
+    </div>
+    <nav class="footer-col" aria-label="Проект">
+      <p class="footer-title">Проект</p>
+      <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub: morkxdddd/e-schools-by-fix</a>
+      <a href="{{RELEASES_URL}}" target="_blank" rel="noopener noreferrer">Релизы</a>
+      <a href="{{ISSUES_URL}}" target="_blank" rel="noopener noreferrer">Проблемы и предложения</a>
+      <a href="{{LICENSE_URL}}" target="_blank" rel="noopener noreferrer">Лицензия</a>
+    </nav>
+    <nav class="footer-col" aria-label="На сайте">
+      <p class="footer-title">На сайте</p>
+      <a href="{{BASE}}bezopasnost/">Безопасность</a>
+      <a href="{{BASE}}voprosy/">Вопросы</a>
+      <a href="{{BASE}}kak-polzovatsya/">Как пользоваться</a>
+      <a href="#top">Наверх</a>
+    </nav>
+  </div>
+  <div class="wrap footer-bottom">
+    <p class="num">Chrome {{CHROME_VERSION}} · Android {{ANDROID_VERSION}} · проверено {{UPDATED_AT}}</p>
+    <p>Лицензия — личное некоммерческое использование. © {{YEAR}} ЭЖ+</p>
+  </div>
+</footer>
+<script src="{{BASE}}assets/js/site.js" defer></script>
+</body>
+</html>

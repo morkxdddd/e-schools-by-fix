@@ -1,1 +1,5 @@
 graphify-out/
+_site/
+build/
+.DS_Store
+

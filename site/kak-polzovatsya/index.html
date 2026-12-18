@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ru" data-base="{{BASE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как пользоваться ЭЖ+ — инструкция учителя</title>
+<meta name="description" content="Инструкция учителя по ЭЖ+: первая отметка, журнал, дробные отметки, выделение клеток, горячие клавиши, план уроков, итоговые, черновики и сохранение на сервер.">
+<link rel="canonical" href="{{SITE_URL}}kak-polzovatsya/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Как пользоваться ЭЖ+ — инструкция учителя">
+<meta property="og:description" content="Инструкция учителя по ЭЖ+: первая отметка, журнал, дробные отметки, выделение клеток, горячие клавиши, план уроков, итоговые, черновики и сохранение на сервер.">
+<meta property="og:url" content="{{SITE_URL}}kak-polzovatsya/">
+
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141E" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="{{BASE}}assets/img/icon-128.png">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('esplus-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.setAttribute('data-theme',t)}catch(e){d.setAttribute('data-theme','light')}})();</script>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{BASE}}assets/css/site.css">
+</head>
+<body id="top">
+<a class="skip-link" href="#main">К содержанию</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="{{BASE}}" aria-label="Электронный журнал+ — на главную">
+      <img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt="">
+      <span class="brand-long">Электронный журнал+</span>
+      <span class="brand-short" aria-hidden="true">ЭЖ+</span>
+    </a>
+    <nav class="site-nav" aria-label="Основная навигация">
+        <a href="{{BASE}}#what">Что это</a>
+        <a href="{{BASE}}#features">Возможности</a>
+        <a href="{{BASE}}#install">Установка</a>
+        <a href="{{BASE}}#security">Безопасность</a>
+        <a href="{{BASE}}#faq">Вопросы</a>
+    </nav>
+    <div class="header-actions">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема">
+        <svg class="i-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.2 14.2A8.2 8.2 0 0 1 9.8 3.8a8.2 8.2 0 1 0 10.4 10.4Z"/></svg>
+        <svg class="i-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6 6.2 6.2M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      </button>
+      <a class="btn btn-primary header-cta" href="{{BASE}}#install">Установить</a>
+      <button class="btn btn-outline menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        Меню <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="mobile-menu" id="mobile-menu" data-mobile-menu hidden>
+    <div class="mobile-menu-inner">
+      <nav aria-label="Мобильное меню">
+        <a class="mm-link" href="{{BASE}}#what">Что это <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#features">Возможности <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#install">Установка <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#security">Безопасность <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#faq">Вопросы <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <p class="mm-title">Страницы</p>
+          <a class="mm-link" href="{{BASE}}ustanovka/chrome/">Установка в Chrome <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}ustanovka/android/">Установка на Android <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}kak-polzovatsya/" aria-current="page">Как пользоваться <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}dlya-zavucha/">Завучу <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}bezopasnost/">Безопасность и данные <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}voprosy/">Вопросы и решение проблем <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+      </nav>
+      <a class="btn btn-primary btn-lg btn-block" href="{{BASE}}#install">Установить</a>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="page-head">
+      <div class="wrap">
+        <nav aria-label="Хлебные крошки"><ol class="crumbs"><li><a href="{{BASE}}">Главная</a></li><li><span aria-current="page">Как пользоваться</span></li></ol></nav>
+        <h1>Как пользоваться ЭЖ+: инструкция учителя</h1>
+        <p class="lead">Быстрый старт, журнал, горячие клавиши, план уроков, итоговые и черновики — с теми названиями кнопок, которые вы видите в панели.</p>
+        <div class="page-meta"><span class="tag tag--blue">Chrome и Android</span><span class="tag">Проверено {{UPDATED_AT}}</span></div>
+      </div>
+    </div>
+    <div class="doc">
+      <div class="wrap spread doc-layout">
+        <div class="doc-body">
+<section class="doc-section" id="quick-start">
+          <h2>Быстрый старт: первая отметка</h2>
+          <ol class="steps">
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">1</span>
+              <div class="step-body"><p>Откройте <code>https://staff.e-schools.by/</code> и войдите как обычно.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">2</span>
+              <div class="step-body"><p>Откройте панель ЭЖ+: кнопка с шапочкой в правом нижнем углу страницы или <span class="keys"><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>E</kbd></span>.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">3</span>
+              <div class="step-body"><p>Выберите класс, предмет, четверть и, если есть, подгруппу.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">4</span>
+              <div class="step-body"><p>Нажмите на клетку «ученик × дата» и поставьте отметку: <code>1</code>–<code>9</code>, <code>0</code> — десятка, <code>Н</code> — пропуск. Дробная отметка вроде <code>5/4</code> ставится через меню клетки.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">5</span>
+              <div class="step-body"><p>Проверьте черновик: пока отметка есть только у вас, а не в журнале. Отменить действие — <kbd>Ctrl/Cmd</kbd> + <kbd>Z</kbd>.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">6</span>
+              <div class="step-body"><p>Нажмите «Сохранить на сервер», сверьте пары «было → станет» и подтвердите.</p></div>
+            </li>
+          </ol>
+          <p class="pen-note">Тестового режима нет: подтверждённое сохранение сразу меняет настоящий журнал.</p>
+        </section>
+
+        <section class="doc-section" id="journal">
+          <h2>Журнал</h2>
+          <h3>Отметки и пропуски</h3>
+          <ul class="list">
+            <li>Цифры <code>1</code>–<code>9</code> ставят отметку в выбранную клетку. Клавиша <code>0</code> ставит 10.</li>
+            <li>Клавиша <code>Н</code> ставит пропуск — в том числе при открытом меню отметки.</li>
+            <li>В меню клетки есть переключатель «Обычная» / «Дробная»: в дробном режиме выберите два числа и нажмите «OK» — получится <code>5/4</code>.</li>
+            <li>Там же указывают тип работы (контрольная, домашняя работа и другие), комментарий и сообщение родителям.</li>
+            <li>В меню клетки доступны не только отметки, но и пропуск, зачёт, незачёт, освобождение, «освоил» и «не освоил».</li>
+            <li><kbd>Backspace</kbd> или <kbd>Delete</kbd> очищает выбранную клетку. Пункт «— очистить —» в меню клетки удаляет отметку с подтверждением.</li>
+            <li>«Снять выбор» только снимает выделение с клеток и не очищает отметки.</li>
+          </ul>
+          <h3>Как выделять клетки</h3>
+          <ul class="list">
+            <li><kbd>Shift</kbd> + клик выделяет диапазон клеток, <kbd>Ctrl/Cmd</kbd> + клик — отдельные клетки.</li>
+            <li>Если выделено несколько клеток, цифра или <code>Н</code> применяется ко всем выделенным сразу.</li>
+            <li>Можно не щёлкать по клетке: наведите курсор и нажмите цифру — отметка встанет в клетку под курсором.</li>
+          </ul>
+          <h3>Прицел и нижняя панель</h3>
+          <p>Прицел следует за последним способом управления: стрелки ставят рамку вокруг клетки, выбранной с клавиатуры, а мышь переносит рамку на клетку под указателем. Строка и столбец выбранной клетки подсвечиваются, одновременно показывается только один прицел. Нижняя панель журнала показывает дату урока и ученика клетки, на которой сейчас прицел.</p>
+          <h3>Статистика, поиск и подгруппы</h3>
+          <ul class="list">
+            <li>В журнале есть поиск по ученикам и статистика: пропуски, количество отметок и средний балл.</li>
+            <li>Если у класса или предмета есть черновик, это видно на карточке в «Обзоре», в списке журнала и в боковой панели.</li>
+            <li>Если в админ-панели заданы подгруппы, ученики в журнале делятся по подгруппам, а над группой показан учитель. Обычный учитель видит все подгруппы, но изменяет только свою; завуч и классный руководитель этого класса могут изменять всех.</li>
+            <li>Полноэкранный режим включается кнопкой «На весь экран» в шапке журнала: боковая панель скрывается, а шапочка в верхней панели становится кнопкой, которая её выдвигает.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="keys">
+          <h2>Горячие клавиши</h2>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Таблица горячих клавиш">
+            <table class="table table--keys">
+              <thead><tr><th scope="col">Клавиши</th><th scope="col">Действие</th></tr></thead>
+              <tbody>
+                <tr><td><kbd>Alt</kbd> + <kbd>E</kbd></td><td>Открыть или закрыть панель ЭЖ+</td></tr>
+                <tr><td><kbd>1</kbd>…<kbd>9</kbd></td><td>Поставить отметку в выбранную клетку</td></tr>
+                <tr><td><kbd>0</kbd></td><td>Поставить 10</td></tr>
+                <tr><td><kbd>Н</kbd></td><td>Отметить пропуск</td></tr>
+                <tr><td><kbd>Backspace</kbd> / <kbd>Delete</kbd></td><td>Очистить выбранную клетку</td></tr>
+                <tr><td><kbd>Enter</kbd></td><td>Открыть редактор клетки</td></tr>
+                <tr><td>Стрелки</td><td>Перейти по строкам и столбцам журнала</td></tr>
+                <tr><td><kbd>Shift</kbd> + клик</td><td>Выделить диапазон клеток</td></tr>
+                <tr><td><kbd>Ctrl/Cmd</kbd> + клик</td><td>Добавить или убрать отдельную клетку</td></tr>
+                <tr><td><kbd>Ctrl/Cmd</kbd> + <kbd>S</kbd></td><td>Сохранить на сервер</td></tr>
+                <tr><td><kbd>Ctrl/Cmd</kbd> + <kbd>Z</kbd></td><td>Отменить последнее действие</td></tr>
+                <tr><td><kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></td><td>Повторить отменённое действие</td></tr>
+                <tr><td><kbd>Esc</kbd></td><td>Закрыть меню или редактор, вернуться на «Обзор»</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small">На macOS вместо <code>Ctrl</code> используйте <code>Cmd</code>. Горячие клавиши работают и при открытом меню отметки: цифра или <code>Н</code> сразу применяется к выбранной клетке.</p>
+        </section>
+
+        <section class="doc-section" id="plans">
+          <h2>План уроков</h2>
+          <p>План уроков открывается для выбранного класса и предмета: это список уроков четверти с темами и домашними заданиями.</p>
+          <h3>Редактор урока</h3>
+          <p>В уроке можно заполнить тему, домашнее задание, срок сдачи домашнего задания, вид урока, комментарий и сообщение родителям.</p>
+          <h3>Скопировать из другого урока</h3>
+          <ul class="list">
+            <li>Кнопка «Скопировать из другого урока» открывает прошлые уроки этого класса и уроки параллельных классов.</li>
+            <li>Перед вставкой показывается предпросмотр источника, а выбрать можно только нужные поля: тему, домашнее задание и вид урока.</li>
+            <li>Отметки, комментарии и сообщения родителям не копируются. Выбранные поля попадают в черновик — их можно проверить перед сохранением.</li>
+          </ul>
+          <h3>Массовое заполнение</h3>
+          <ul class="list">
+            <li>Вставьте темы по одной в строке. Если в строке есть символ <code>Tab</code>, всё до него станет темой, а всё после — домашним заданием. <code>Tab</code> внутри поля вставляет разделитель, а не переводит фокус.</li>
+            <li>Рядом видно, к какому уроку попадёт каждая строка: дата, день недели и номер урока. Строка, в которой стоит курсор, подсвечивается.</li>
+            <li>Темы раскладываются по урокам по порядку. Отметки при редактировании темы не затрагиваются.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="finals">
+          <h2>Итоговые и успеваемость</h2>
+          <ul class="list">
+            <li>Итоговые за четверть и год собраны в одной таблице. Итоговую можно быстро поставить или очистить.</li>
+            <li>Сохранение такое же, как у отметок: подтверждение и сверка «было → станет».</li>
+            <li>Успеваемость ученика открывается из его карточки: отдельная таблица на весь экран, выбор четверти и средний балл по каждому предмету. Та же таблица доступна во вкладке «Успеваемость» внутри карточки.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="drafts">
+          <h2>Черновики, отмена и сохранение</h2>
+          <ul class="list">
+            <li>Несохранённые изменения журнала, плана и итоговых автоматически сохраняются в локальный черновик. При повторном открытии журнала черновик восстанавливается, а в панели сохранения появляется метка «Черновик» с временем.</li>
+            <li>Черновик привязан к школе, классу, предмету, четверти и подгруппе. Записи старше 14 дней удаляются, а после успешного сохранения или нажатия «Отменить» черновик очищается.</li>
+            <li>Черновики разных классов и предметов хранятся параллельно и не перезаписывают друг друга.</li>
+            <li>Отмена — <kbd>Ctrl/Cmd</kbd> + <kbd>Z</kbd>, повтор — <kbd>Ctrl/Cmd</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd>. История хранит до 50 шагов, массовое выставление отменяется одним шагом и очищается после сохранения, сброса или смены класса.</li>
+            <li>«Сохранить на сервер» или <kbd>Ctrl/Cmd</kbd> + <kbd>S</kbd> показывает класс, предмет и таблицу «было → станет». Только после подтверждения изменения уходят в журнал.</li>
+            <li>Перед сохранением расширение перечитывает данные с сервера. Если отметку, тему, домашнее задание или итоговую уже изменили в другом месте, сохранение останавливается и показывает «было у вас / сейчас на сервере / вы хотели». После «Перечитать журнал» конфликтующие правки снимаются, остальные остаются в черновике.</li>
+            <li>Если сессия истекла во время сохранения, уже отправленные изменения остаются на сервере, а неотправленные — в черновике. Войдите заново и проверьте список перед повторным сохранением.</li>
+            <li>При закрытии вкладки или перезагрузке с несохранёнными изменениями браузер предупреждает; закрытие панели тоже просит подтверждение.</li>
+          </ul>
+          <p class="pen-note">Тестового режима нет. Пока вы не подтвердили сохранение, журнал не меняется; после подтверждения — меняется сразу.</p>
+        </section>
+
+        <section class="doc-section" id="data">
+          <h2>Где хранятся данные</h2>
+          <ul class="list">
+            <li>Отметки, темы, домашние задания и итоговые уходят в тот же журнал на <code>staff.e-schools.by</code> с вашей сессией. Своих серверов у проекта нет.</li>
+            <li>Черновики, настройки, роли, подгруппы и журнал действий хранятся локально: в браузере или на телефоне.</li>
+            <li>Синхронизации между устройствами нет.</li>
+            <li>В Chrome есть автовход: галочка на странице входа РИОС включена по умолчанию и сохраняет логин и пароль в <code>chrome.storage.local</code> без шифрования. Отключить и удалить их можно в «Настройки → Основные → Автовход». На Android автовхода нет.</li>
+          </ul>
+          <p><a class="link-more" href="{{BASE}}bezopasnost/">Подробнее о данных и автовходе</a></p>
+        </section>
+          <div class="back-row"><a class="link-more" href="{{BASE}}#install">К установке</a><a class="link-more" href="{{BASE}}voprosy/">Если что-то не работает</a></div>
+        </div>
+        <aside class="doc-aside">
+          <nav class="toc" aria-label="На этой странице" data-toc id="toc-guide">
+        <p class="toc-title">На этой странице</p>
+        <ol>
+          <li><a href="#quick-start">Быстрый старт</a></li>
+          <li><a href="#journal">Журнал</a></li>
+          <li><a href="#keys">Горячие клавиши</a></li>
+          <li><a href="#plans">План уроков</a></li>
+          <li><a href="#finals">Итоговые и успеваемость</a></li>
+          <li><a href="#drafts">Черновики и сохранение</a></li>
+          <li><a href="#data">Где хранятся данные</a></li>
+        </ol>
+      </nav>
+          <div class="aside-card no-print">
+            <h3>Ещё не установили?</h3>
+            <p>Установка занимает четыре шага: ZIP для Chrome или APK для Android.</p>
+            <a class="btn btn-primary" href="{{BASE}}#install"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>К установке</a>
+          </div>
+        </aside>
+      </div>
+    </div>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <p class="footer-logo"><img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt=""><span>ЭЖ+</span></p>
+      <p class="footer-line">Неофициальный инструмент для учителей. Не заменяет staff.e-schools.by и не связан с e-schools.by, РИОС и школами.</p>
+    </div>
+    <nav class="footer-col" aria-label="Проект">
+      <p class="footer-title">Проект</p>
+      <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub: morkxdddd/e-schools-by-fix</a>
+      <a href="{{RELEASES_URL}}" target="_blank" rel="noopener noreferrer">Релизы</a>
+      <a href="{{ISSUES_URL}}" target="_blank" rel="noopener noreferrer">Проблемы и предложения</a>
+      <a href="{{LICENSE_URL}}" target="_blank" rel="noopener noreferrer">Лицензия</a>
+    </nav>
+    <nav class="footer-col" aria-label="На сайте">
+      <p class="footer-title">На сайте</p>
+      <a href="{{BASE}}bezopasnost/">Безопасность</a>
+      <a href="{{BASE}}voprosy/">Вопросы</a>
+      <a href="{{BASE}}kak-polzovatsya/">Как пользоваться</a>
+      <a href="#top">Наверх</a>
+    </nav>
+  </div>
+  <div class="wrap footer-bottom">
+    <p class="num">Chrome {{CHROME_VERSION}} · Android {{ANDROID_VERSION}} · проверено {{UPDATED_AT}}</p>
+    <p>Лицензия — личное некоммерческое использование. © {{YEAR}} ЭЖ+</p>
+  </div>
+</footer>
+<script src="{{BASE}}assets/js/site.js" defer></script>
+</body>
+</html>

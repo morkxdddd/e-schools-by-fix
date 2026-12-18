@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ru" data-base="{{BASE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Роли и админ-панель для завуча — Электронный журнал+</title>
+<meta name="description" content="Локальные роли в ЭЖ+: «Учитель-предметник», «Классный руководитель» и «Завуч». Как открыть админ-панель, настроить подгруппы и выгрузить их в JSON.">
+<link rel="canonical" href="{{SITE_URL}}dlya-zavucha/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Роли и админ-панель для завуча — Электронный журнал+">
+<meta property="og:description" content="Локальные роли в ЭЖ+: «Учитель-предметник», «Классный руководитель» и «Завуч». Как открыть админ-панель, настроить подгруппы и выгрузить их в JSON.">
+<meta property="og:url" content="{{SITE_URL}}dlya-zavucha/">
+
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141E" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="{{BASE}}assets/img/icon-128.png">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('esplus-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.setAttribute('data-theme',t)}catch(e){d.setAttribute('data-theme','light')}})();</script>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{BASE}}assets/css/site.css">
+</head>
+<body id="top">
+<a class="skip-link" href="#main">К содержанию</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="{{BASE}}" aria-label="Электронный журнал+ — на главную">
+      <img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt="">
+      <span class="brand-long">Электронный журнал+</span>
+      <span class="brand-short" aria-hidden="true">ЭЖ+</span>
+    </a>
+    <nav class="site-nav" aria-label="Основная навигация">
+        <a href="{{BASE}}#what">Что это</a>
+        <a href="{{BASE}}#features">Возможности</a>
+        <a href="{{BASE}}#install">Установка</a>
+        <a href="{{BASE}}#security">Безопасность</a>
+        <a href="{{BASE}}#faq">Вопросы</a>
+    </nav>
+    <div class="header-actions">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема">
+        <svg class="i-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.2 14.2A8.2 8.2 0 0 1 9.8 3.8a8.2 8.2 0 1 0 10.4 10.4Z"/></svg>
+        <svg class="i-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6 6.2 6.2M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      </button>
+      <a class="btn btn-primary header-cta" href="{{BASE}}#install">Установить</a>
+      <button class="btn btn-outline menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        Меню <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="mobile-menu" id="mobile-menu" data-mobile-menu hidden>
+    <div class="mobile-menu-inner">
+      <nav aria-label="Мобильное меню">
+        <a class="mm-link" href="{{BASE}}#what">Что это <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#features">Возможности <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#install">Установка <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#security">Безопасность <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#faq">Вопросы <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <p class="mm-title">Страницы</p>
+          <a class="mm-link" href="{{BASE}}ustanovka/chrome/">Установка в Chrome <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}ustanovka/android/">Установка на Android <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}kak-polzovatsya/">Как пользоваться <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}dlya-zavucha/" aria-current="page">Завучу <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}bezopasnost/">Безопасность и данные <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}voprosy/">Вопросы и решение проблем <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+      </nav>
+      <a class="btn btn-primary btn-lg btn-block" href="{{BASE}}#install">Установить</a>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="page-head">
+      <div class="wrap">
+        <nav aria-label="Хлебные крошки"><ol class="crumbs"><li><a href="{{BASE}}">Главная</a></li><li><span aria-current="page">Завучу</span></li></ol></nav>
+        <h1>Роли и админ-панель: завучу и классному руководителю</h1>
+        <p class="lead">Что открывают роли «Классный руководитель» и «Завуч», как устроена админ-панель и почему локальные роли не заменяют права на сайте.</p>
+        <div class="page-meta"><span class="tag tag--blue">Локальные роли</span><span class="tag">Chrome / Chromium</span><span class="tag">Проверено {{UPDATED_AT}}</span></div>
+      </div>
+    </div>
+    <div class="doc">
+      <div class="wrap spread doc-layout">
+        <div class="doc-body">
+<section class="doc-section" id="roles">
+          <h2>Какие бывают роли</h2>
+          <dl class="spec">
+            <div class="spec-row"><dt>Учитель-предметник</dt><dd>Обычный вид: свои классы и предметы из журнала.</dd></div>
+            <div class="spec-row"><dt>Классный руководитель</dt><dd>Добавляет пункт «Мой класс» — все предметы выбранного класса.</dd></div>
+            <div class="spec-row"><dt>Завуч</dt><dd>Добавляет пункты «Все классы», «Ученики» и «Работники».</dd></div>
+          </dl>
+          <h3>Что открывает роль завуча</h3>
+          <ul class="list">
+            <li><strong>Все классы</strong> — все классы школы в одном списке. Выберите класс, предмет и группу — откроется обычный журнал с отметками, планом и итоговыми.</li>
+            <li><strong>Ученики</strong> — список только для чтения: поиск по ФИО, классу и статусу, фильтры по параллели, классу и статусу, сортировка, страницы. По кнопке «Карточка» открывается карточка ученика, по кнопке «Успеваемость» — отдельная таблица с выбором четверти и средним баллом.</li>
+            <li><strong>Работники</strong> — список и карточки сотрудников: должность, предметы, классы, классное руководство. Тоже только для чтения.</li>
+          </ul>
+          <p>Списки «Ученики» и «Работники» только для просмотра: расширение не переводит, не отчисляет и не удаляет учеников. Если роль завуча уже назначена на сайте, разделы доступны без локального переключения.</p>
+          <p class="pen-note">Локальные роли меняют только интерфейс. Права по-прежнему проверяет сайт: если школа не разрешает открыть чужой класс или сохранить отметку, придёт ошибка.</p>
+        </section>
+
+        <section class="doc-section" id="unlock">
+          <h2>Как открыть админ-панель</h2>
+          <ol class="steps">
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">1</span>
+              <div class="step-body"><p>Откройте «Настройки → Админ-панель».</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">2</span>
+              <div class="step-body"><p>Введите общий пароль расширения. Он не публикуется на сайте.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">3</span>
+              <div class="step-body"><p>При желании задайте свой локальный пароль в блоке «Задать свой пароль» — тогда общий пароль перестанет работать в этом браузере.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">4</span>
+              <div class="step-body"><p>Включите нужные роли: «Учитель-предметник», «Классный руководитель» (выберите класс) или «Завуч».</p></div>
+            </li>
+          </ol>
+
+          <h3>Что важно понимать про пароль</h3>
+          <ul class="list">
+            <li>Общий пароль хранится в коде расширения. Это защита от случайного переключения ролей, а не от целенаправленного доступа: код расширения можно открыть и проверить.</li>
+            <li>Локальный пароль хранится в <code>chrome.storage.local</code> только в виде хэша PBKDF2 и не синхронизируется между компьютерами.</li>
+            <li>«Сбросить к ролям сайта» удаляет назначенные локальные роли; локальный пароль при этом остаётся.</li>
+            <li>«Забыли пароль? Сбросить локальные роли» удаляет локальный пароль и все локальные роли — снова действует общий пароль.</li>
+          </ul>
+          <div class="callout">
+            <h3>Данные остаются в браузере</h3>
+            <p>Роли, подгруппы и настройки хранятся только в <code>chrome.storage.local</code> этого браузера. На сайт они не отправляются, другим пользователям не видны и с другими компьютерами не синхронизируются.</p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="subgroups">
+          <h2>Подгруппы: визуальный редактор</h2>
+          <p>Если предмет делится на подгруппы, их состав и учителей можно расставить прямо в админ-панели. Это локальная разметка: журнал на сайте она не меняет.</p>
+          <ol class="steps">
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">1</span>
+              <div class="step-body"><p>Выберите класс и нажмите «Показать».</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">2</span>
+              <div class="step-body"><p>Выберите предмет в отдельном списке. У каждого пункта есть метка: «есть на сервере», «есть локально» или «без подгрупп».</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">3</span>
+              <div class="step-body"><p>Укажите учителя для каждой подгруппы, добавьте или удалите подгруппы. Для сохранения нужно минимум две подгруппы, а учителя не должны повторяться.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">4</span>
+              <div class="step-body"><p>Распределите учеников по подгруппам или оставьте кого-то без подгруппы.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">5</span>
+              <div class="step-body"><p>Нажмите «Сохранить локально» и подтвердите изменение.</p></div>
+            </li>
+          </ol>
+
+          <h3>Что делают кнопки</h3>
+          <dl class="spec">
+            <div class="spec-row"><dt>Сохранить локально</dt><dd>Записывает учителей и состав подгрупп в <code>chrome.storage.local</code> этого браузера. На сайт ничего не отправляется.</dd></div>
+            <div class="spec-row"><dt>Сделать обычным предметом</dt><dd>Отключает деление на подгруппы: журнал начинает показывать весь класс. Это локальная настройка.</dd></div>
+            <div class="spec-row"><dt>Вернуть подгруппы</dt><dd>Снимает режим «обычного предмета» и возвращает деление на подгруппы.</dd></div>
+            <div class="spec-row"><dt>Вернуть серверные</dt><dd>Удаляет локальную версию и снова показывает подгруппы, загруженные с сайта. Для предметов без серверных подгрупп просто очищает локальный список.</dd></div>
+          </dl>
+
+          <h3>Как это выглядит в журнале</h3>
+          <ul class="list">
+            <li>Ученики делятся по подгруппам, а над каждой группой показывается учитель.</li>
+            <li>Обычный учитель видит отметки всех подгрупп, но изменять может только учеников своей подгруппы; чужие клетки доступны только для просмотра. Завуч и классный руководитель этого класса могут изменять всех.</li>
+            <li>Если учитель не назначен ни в одну подгруппу, журнал покажет предупреждение и режим просмотра.</li>
+            <li>Если учитель указан в локальной подгруппе, класс и предмет появляются в пункте «Мои классы», даже если на сайте учитель на этот предмет не назначен.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="export">
+          <h2>Экспорт и импорт подгрупп</h2>
+          <ul class="list">
+            <li>«Выгрузить подгруппы» скачивает JSON со всеми сохранёнными локальными подгруппами.</li>
+            <li>«Загрузить подгруппы» принимает такой файл, заменяет совпадающие классы и предметы и сохраняет остальные записи.</li>
+            <li>В файл попадают только локальные подгруппы: ключи классов и предметов и идентификаторы учеников. Роли и пароль не выгружаются.</li>
+            <li>Загрузка доступна после разблокировки админ-панели. Если в редакторе есть несохранённые изменения, сначала сохраните или отмените их.</li>
+            <li>Файл рассчитан на ту же школу: ключи классов, предметов и учеников должны совпадать.</li>
+          </ul>
+        </section>
+
+        <section class="doc-section" id="limits">
+          <h2>Что локальные настройки не меняют</h2>
+          <ul class="list">
+            <li>Роли, подгруппы и настройки не меняют расписание, состав классов и подгрупп на сайте, не видны другим пользователям и не синхронизируются с другими компьютерами.</li>
+            <li>Серверные проверки прав остаются в силе: если доступ не разрешён, придёт ошибка.</li>
+            <li>При удалении расширения или очистке профиля браузера локальные данные пропадают.</li>
+          </ul>
+          <div class="next-links">
+        <a href="{{BASE}}bezopasnost/"><span class="nl-t">Безопасность и данные</span><span class="nl-d">Что хранится локально, как устроен автовход в Chrome.</span></a>
+        <a href="{{BASE}}voprosy/"><span class="nl-t">Вопросы и решение проблем</span><span class="nl-d">Если раздел пуст, пришла ошибка или не видно «Мой класс».</span></a>
+        <a href="{{BASE}}kak-polzovatsya/"><span class="nl-t">Как пользоваться ЭЖ+</span><span class="nl-d">Журнал, план уроков, итоговые и черновики.</span></a>
+      </div>
+        </section>
+          <div class="back-row"><a class="link-more" href="{{BASE}}bezopasnost/">Безопасность и данные</a><a class="link-more" href="{{BASE}}voprosy/">Вопросы и решение проблем</a></div>
+        </div>
+        <aside class="doc-aside">
+          <nav class="toc" aria-label="На этой странице" data-toc id="toc-deputy">
+        <p class="toc-title">На этой странице</p>
+        <ol>
+          <li><a href="#roles">Какие бывают роли</a></li>
+          <li><a href="#unlock">Как открыть админ-панель</a></li>
+          <li><a href="#subgroups">Подгруппы</a></li>
+          <li><a href="#export">Экспорт и импорт</a></li>
+          <li><a href="#limits">Что не меняется</a></li>
+        </ol>
+      </nav>
+          <div class="aside-card no-print">
+            <h3>Главное</h3>
+            <p>Локальные роли меняют только интерфейс. Права на сайте остаются прежними.</p>
+            <a class="btn btn-outline" href="{{BASE}}bezopasnost/">Безопасность и данные</a>
+          </div>
+        </aside>
+      </div>
+    </div>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <p class="footer-logo"><img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt=""><span>ЭЖ+</span></p>
+      <p class="footer-line">Неофициальный инструмент для учителей. Не заменяет staff.e-schools.by и не связан с e-schools.by, РИОС и школами.</p>
+    </div>
+    <nav class="footer-col" aria-label="Проект">
+      <p class="footer-title">Проект</p>
+      <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub: morkxdddd/e-schools-by-fix</a>
+      <a href="{{RELEASES_URL}}" target="_blank" rel="noopener noreferrer">Релизы</a>
+      <a href="{{ISSUES_URL}}" target="_blank" rel="noopener noreferrer">Проблемы и предложения</a>
+      <a href="{{LICENSE_URL}}" target="_blank" rel="noopener noreferrer">Лицензия</a>
+    </nav>
+    <nav class="footer-col" aria-label="На сайте">
+      <p class="footer-title">На сайте</p>
+      <a href="{{BASE}}bezopasnost/">Безопасность</a>
+      <a href="{{BASE}}voprosy/">Вопросы</a>
+      <a href="{{BASE}}kak-polzovatsya/">Как пользоваться</a>
+      <a href="#top">Наверх</a>
+    </nav>
+  </div>
+  <div class="wrap footer-bottom">
+    <p class="num">Chrome {{CHROME_VERSION}} · Android {{ANDROID_VERSION}} · проверено {{UPDATED_AT}}</p>
+    <p>Лицензия — личное некоммерческое использование. © {{YEAR}} ЭЖ+</p>
+  </div>
+</footer>
+<script src="{{BASE}}assets/js/site.js" defer></script>
+</body>
+</html>

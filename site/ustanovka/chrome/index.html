@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ru" data-base="{{BASE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Установка в Chrome и Chromium — Электронный журнал+</title>
+<meta name="description" content="Как установить ЭЖ+ в Chrome, Edge или Яндекс Браузер: четыре шага, режим разработчика, обновление в той же папке, решение проблем и контрольная сумма.">
+<link rel="canonical" href="{{SITE_URL}}ustanovka/chrome/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Установка в Chrome и Chromium — Электронный журнал+">
+<meta property="og:description" content="Как установить ЭЖ+ в Chrome, Edge или Яндекс Браузер: четыре шага, режим разработчика, обновление в той же папке, решение проблем и контрольная сумма.">
+<meta property="og:url" content="{{SITE_URL}}ustanovka/chrome/">
+
+<meta name="theme-color" content="#F3F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141E" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="{{BASE}}assets/img/icon-128.png">
+<script>(function(){var d=document.documentElement;d.classList.add('js');try{var t=localStorage.getItem('esplus-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}d.setAttribute('data-theme',t)}catch(e){d.setAttribute('data-theme','light')}})();</script>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{BASE}}assets/fonts/golos-text-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{BASE}}assets/css/site.css">
+</head>
+<body id="top">
+<a class="skip-link" href="#main">К содержанию</a>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="{{BASE}}" aria-label="Электронный журнал+ — на главную">
+      <img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt="">
+      <span class="brand-long">Электронный журнал+</span>
+      <span class="brand-short" aria-hidden="true">ЭЖ+</span>
+    </a>
+    <nav class="site-nav" aria-label="Основная навигация">
+        <a href="{{BASE}}#what">Что это</a>
+        <a href="{{BASE}}#features">Возможности</a>
+        <a href="{{BASE}}#install">Установка</a>
+        <a href="{{BASE}}#security">Безопасность</a>
+        <a href="{{BASE}}#faq">Вопросы</a>
+    </nav>
+    <div class="header-actions">
+      <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема">
+        <svg class="i-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.2 14.2A8.2 8.2 0 0 1 9.8 3.8a8.2 8.2 0 1 0 10.4 10.4Z"/></svg>
+        <svg class="i-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6 6.2 6.2M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      </button>
+      <a class="btn btn-primary header-cta" href="{{BASE}}#install">Установить</a>
+      <button class="btn btn-outline menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        Меню <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="mobile-menu" id="mobile-menu" data-mobile-menu hidden>
+    <div class="mobile-menu-inner">
+      <nav aria-label="Мобильное меню">
+        <a class="mm-link" href="{{BASE}}#what">Что это <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#features">Возможности <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#install">Установка <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#security">Безопасность <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+        <a class="mm-link" href="{{BASE}}#faq">Вопросы <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <p class="mm-title">Страницы</p>
+          <a class="mm-link" href="{{BASE}}ustanovka/chrome/" aria-current="page">Установка в Chrome <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}ustanovka/android/">Установка на Android <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}kak-polzovatsya/">Как пользоваться <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}dlya-zavucha/">Завучу <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}bezopasnost/">Безопасность и данные <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+          <a class="mm-link" href="{{BASE}}voprosy/">Вопросы и решение проблем <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6"/></svg></a>
+      </nav>
+      <a class="btn btn-primary btn-lg btn-block" href="{{BASE}}#install">Установить</a>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="page-head">
+      <div class="wrap">
+        <nav aria-label="Хлебные крошки"><ol class="crumbs"><li><a href="{{BASE}}">Главная</a></li><li><a href="{{BASE}}#install">Установка</a></li><li><span aria-current="page">Chrome и Chromium</span></li></ol></nav>
+        <h1>Установка в Chrome и Chromium-браузеры</h1>
+        <p class="lead">Четыре шага, чтобы загрузить распакованное расширение ЭЖ+, и ответы на то, что обычно идёт не так.</p>
+        <div class="page-meta"><span class="tag tag--blue num">Версия {{CHROME_VERSION}}</span><span class="tag num">Обновлено {{CHROME_DATE}}</span><span class="tag">Chrome · Edge · Яндекс Браузер</span></div>
+      </div>
+    </div>
+    <div class="doc">
+      <div class="wrap spread doc-layout">
+        <div class="doc-body">
+<section class="doc-section" id="before">
+          <h2>Что важно знать до начала</h2>
+          <ul class="list">
+            <li>Подойдёт Chrome, Edge, Яндекс Браузер и другие Chromium-браузеры на компьютере. В Firefox расширение не ставится; для Safari на macOS есть только экспериментальная сборка, в основные ссылки она не входит.</li>
+            <li>Вы скачиваете ZIP-архив <code>{{CHROME_FILENAME}}</code>. Кнопка на сайте скачивает файл, а не устанавливает расширение.</li>
+            <li>Установка занимает четыре шага и требует включить «Режим разработчика» на странице <code>chrome://extensions/</code>. Это обычный способ для расширений не из магазина.</li>
+            <li>Автообновлений нет: новую версию скачивают с сайта и ставят в ту же папку.</li>
+            <li>Нужен телефон? Для Android отдельная инструкция — <a href="{{BASE}}ustanovka/android/">установка на Android</a>.</li>
+          </ul>
+          <p class="pen-note">Chrome не ставится в один клик: без режима разработчика распакованное расширение не загрузить.</p>
+        </section>
+
+        <section class="doc-section" id="download">
+          <h2>Скачать</h2>
+          <div class="dl-card">
+            <a class="btn btn-primary btn-lg dl-btn" href="{{CHROME_HREF}}" download data-download="chrome"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Скачать ZIP для Chrome</a>
+            <dl class="meta-line">
+          <div><dt>Версия</dt><dd>{{CHROME_VERSION}}</dd></div>
+          <div><dt>Файл</dt><dd>{{CHROME_FILENAME}}</dd></div>
+          <div><dt>Размер</dt><dd>{{CHROME_SIZE}}</dd></div>
+          <div><dt>Дата</dt><dd>{{CHROME_DATE}}</dd></div>
+        </dl>
+            <p class="small">Файл на сайте — копия последнего проверенного релиза. Сверить его можно по <a href="#checksum">контрольной сумме SHA-256</a>, а оригинал лежит в <a href="{{RELEASES_URL}}" target="_blank" rel="noopener noreferrer">GitHub Releases</a>.</p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="steps">
+          <h2>Четыре шага</h2>
+          <ol class="steps">
+            <li class="step" data-step="1">
+              <span class="cell-no" aria-hidden="true">1</span>
+              <div class="step-body">
+                <h3 class="step-title">Скачайте архив и распакуйте его в постоянную папку</h3>
+                <p>Нажмите «Скачать ZIP для Chrome» выше. Распакуйте архив, например, в папку «Документы/ЭЖ+». Внутри выбранной папки должен лежать файл <code>manifest.json</code> — прямо в корне, а не во вложенной папке.</p>
+                <p>Папку не удаляйте и не переносите: Chrome запускает расширение прямо из неё.</p>
+              </div>
+              <p class="pen-note">Если после распаковки появилась папка с тем же именем внутри — выбирайте ту, где лежит <code>manifest.json</code>.</p>
+            </li>
+            <li class="step" data-step="2">
+              <span class="cell-no" aria-hidden="true">2</span>
+              <div class="step-body">
+                <h3 class="step-title">Откройте <code>chrome://extensions/</code> и включите «Режим разработчика»</h3>
+                <div class="addr-row">
+            <code>chrome://extensions/</code>
+            <span class="copy-row">
+              <button class="btn btn-outline" type="button" data-copy data-copy-value="chrome://extensions/"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="10" height="10" rx="1.5"/><path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"/></svg>Копировать адрес</button>
+              <span class="copy-status" role="status" aria-live="polite" data-copy-status></span>
+            </span>
+          </div>
+                <p>Адрес открывается в новой вкладке. Переключатель «Режим разработчика» — в правом верхнем углу страницы. В Edge и Яндекс Браузере это страница расширений с тем же переключателем.</p>
+              </div>
+            </li>
+            <li class="step" data-step="3">
+              <span class="cell-no" aria-hidden="true">3</span>
+              <div class="step-body">
+                <h3 class="step-title">Нажмите «Загрузить распакованное расширение» и выберите папку</h3>
+                <p>Кнопка появляется после включения режима разработчика. Выберите папку, в которой <code>manifest.json</code> лежит прямо в корне, и подтвердите.</p>
+                <p>Если Chrome пишет, что не удалось найти <code>manifest.json</code>, значит, выбрана родительская или вложенная папка — укажите ту, где файл лежит прямо в корне.</p>
+              </div>
+            </li>
+            <li class="step" data-step="4">
+              <span class="cell-no" aria-hidden="true">4</span>
+              <div class="step-body">
+                <h3 class="step-title">Закрепите значок, откройте журнал и войдите</h3>
+                <p>Нажмите на значок пазла на панели браузера и закрепите ЭЖ+ булавкой. Откройте <code>https://staff.e-schools.by/</code> и войдите как обычно. Если журнал уже был открыт, обновите вкладку.</p>
+                <p>На странице журнала нажмите синюю кнопку с шапочкой в правом нижнем углу или <span class="keys"><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>E</kbd></span>.</p>
+              </div>
+            </li>
+          </ol>
+          <div class="callout callout--blue">
+            <h3>Что дальше</h3>
+            <p>Как поставить отметку, проверить черновик и сохранить его на сервер — в <a href="{{BASE}}kak-polzovatsya/#quick-start">инструкции «Как пользоваться»</a>.</p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="update">
+          <h2>Как обновлять</h2>
+          <ol class="steps">
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">1</span>
+              <div class="step-body"><p>Скачайте новый ZIP с этой страницы или из GitHub Releases.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">2</span>
+              <div class="step-body"><p>Распакуйте его с заменой файлов <strong>в той же папке</strong>, из которой работает расширение.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">3</span>
+              <div class="step-body"><p>Откройте <code>chrome://extensions/</code> и нажмите «Обновить» на карточке ЭЖ+.</p></div>
+            </li>
+            <li class="step">
+              <span class="cell-no" aria-hidden="true">4</span>
+              <div class="step-body"><p>Обновите вкладку журнала.</p></div>
+            </li>
+          </ol>
+          <p class="pen-note">Новая папка — это новое расширение: черновики, роли, настройки и подгруппы могут не перенестись. Обновляйте файлы в той же папке.</p>
+          <p>Расширение может проверять, вышла ли новая версия, запросом к <code>api.github.com</code> — без токенов, оценок и данных учеников. Устанавливать новую версию всё равно нужно вручную: сама она не установится.</p>
+        </section>
+
+        <section class="doc-section" id="trouble">
+          <h2>Если не получилось</h2>
+          <div class="faq-list">
+            <details class="faq-item">
+            <summary><span class="faq-q">Chrome пишет, что не найден manifest.json</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Проверьте, где лежит файл. Если после распаковки появилась папка с тем же именем внутри, выбирайте её. Нужна папка, в которой <code>manifest.json</code> лежит прямо в корне.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Не получается включить режим разработчика или загрузить расширение</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Убедитесь, что страница <code>chrome://extensions/</code> открыта в Chrome или другом Chromium-браузере. Если переключателя нет или он недоступен, браузером может управлять организация (например, школьный администратор): в таких браузерах установка распакованных расширений обычно запрещена политикой.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Chrome не хватает прав на папку</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Перенесите папку в «Документы», на рабочий стол или в другую локальную папку, куда у вашей учётной записи есть доступ, и выберите её заново.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Chrome предупреждает о расширении в режиме разработчика</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Это стандартное предупреждение для расширений, загруженных не из магазина. Оно может появляться при запуске браузера. Не отключайте расширение, если хотите им пользоваться.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Значка ЭЖ+ не видно на панели браузера</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Нажмите на значок пазла справа от адресной строки и закрепите ЭЖ+ булавкой.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Кнопки с шапочкой нет на странице журнала</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Убедитесь, что вы на <code>https://staff.e-schools.by/</code> и расширение включено на странице <code>chrome://extensions/</code>. Обновите вкладку журнала. Если панель не появилась, нажмите <code>Alt+E</code>.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Расширение просит войти или не видит сессию</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Сессия сайта истекла. Войдите на <code>staff.e-schools.by</code> заново и откройте панель. Черновики при этом остаются на месте.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Автовход сохраняет пароль. Как отключить?</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>На странице входа снимите галочку «Запомнить логин и пароль на этом компьютере» или откройте «Настройки → Основные → Автовход → Забыть сохранённый вход». Галочка включена по умолчанию, а пароль хранится локально без шифрования — подробнее в разделе <a href="{{BASE}}bezopasnost/#autologin">«Безопасность»</a>.</p></div>
+          </details>
+            <details class="faq-item">
+            <summary><span class="faq-q">Как удалить расширение и что будет с данными</span><span class="faq-ico" aria-hidden="true"></span></summary>
+            <div class="faq-a"><p>Откройте <code>chrome://extensions/</code>, нажмите «Удалить» на карточке ЭЖ+ и подтвердите. Черновики, настройки, роли, подгруппы и сохранённый автовход будут удалены. Отметки, уже сохранённые на сервере, останутся в журнале.</p></div>
+          </details>
+          </div>
+        </section>
+
+        <section class="doc-section" id="checksum">
+          <h2>Версия и контрольная сумма</h2>
+          <dl class="kv">
+            <div><dt>Версия</dt><dd class="num">{{CHROME_VERSION}}</dd></div>
+            <div><dt>Файл</dt><dd class="num">{{CHROME_FILENAME}}</dd></div>
+            <div><dt>Размер</dt><dd class="num">{{CHROME_SIZE}}</dd></div>
+            <div><dt>Дата</dt><dd class="num">{{CHROME_DATE}}</dd></div>
+            <div><dt>Проверено</dt><dd class="num">{{UPDATED_AT}}</dd></div>
+          </dl>
+          <details class="sha">
+        <summary>Контрольная сумма SHA-256</summary>
+        <div class="sha-body">
+          <p>Сверьте файл с этим значением, если скачивали его с GitHub Releases, а не с сайта.</p>
+          <code class="hash">{{CHROME_SHA256}}</code>
+          <div class="copy-row">
+            <button class="btn btn-outline" type="button" data-copy data-copy-value="{{CHROME_SHA256}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="10" height="10" rx="1.5"/><path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"/></svg>Копировать SHA-256</button>
+            <span class="copy-status" role="status" aria-live="polite" data-copy-status></span>
+          </div>
+        </div>
+      </details>
+          <p class="small">Если вы скачивали файл с GitHub Releases, сверьте значение с опубликованным там. Для Chrome и Android версии выпускаются отдельно, поэтому номера могут отличаться.</p>
+        </section>
+
+        <section class="doc-section" id="next">
+          <h2>Дальше</h2>
+          <div class="next-links">
+        <a href="{{BASE}}kak-polzovatsya/"><span class="nl-t">Как поставить первую отметку</span><span class="nl-d">Быстрый старт, журнал, горячие клавиши, план уроков и итоговые.</span></a>
+        <a href="{{BASE}}ustanovka/android/"><span class="nl-t">Установка на Android</span><span class="nl-d">Приложение для Android 7.0+: APK, установка и обновление.</span></a>
+        <a href="{{BASE}}bezopasnost/"><span class="nl-t">Безопасность и данные</span><span class="nl-d">Автовход, локальное хранение, проверка обновлений.</span></a>
+        <a href="{{BASE}}voprosy/"><span class="nl-t">Вопросы и решение проблем</span><span class="nl-d">Если что-то не работает или остались сомнения.</span></a>
+      </div>
+        </section>
+          <div class="back-row"><a class="link-more" href="{{BASE}}#install">К установке на главной</a><a class="link-more" href="{{BASE}}ustanovka/android/">Инструкция для Android</a></div>
+        </div>
+        <aside class="doc-aside">
+          <nav class="toc" aria-label="На этой странице" data-toc id="toc-chrome">
+        <p class="toc-title">На этой странице</p>
+        <ol>
+          <li><a href="#before">Что важно знать до начала</a></li>
+          <li><a href="#download">Скачать</a></li>
+          <li><a href="#steps">Четыре шага</a></li>
+          <li><a href="#update">Как обновлять</a></li>
+          <li><a href="#trouble">Если не получилось</a></li>
+          <li><a href="#checksum">Версия и контрольная сумма</a></li>
+          <li><a href="#next">Дальше</a></li>
+        </ol>
+      </nav>
+          <div class="aside-card no-print">
+            <h3>Скачать для Chrome</h3>
+            <a class="btn btn-primary btn-block dl-btn" href="{{CHROME_HREF}}" download data-download="chrome"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Скачать ZIP для Chrome</a>
+            <p class="small num">Версия {{CHROME_VERSION}} · {{CHROME_SIZE}} · {{CHROME_DATE}}</p>
+            <p class="small">Проверено {{UPDATED_AT}}</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+</main>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-brand">
+      <p class="footer-logo"><img src="{{BASE}}assets/img/icon-128.png" width="32" height="32" alt=""><span>ЭЖ+</span></p>
+      <p class="footer-line">Неофициальный инструмент для учителей. Не заменяет staff.e-schools.by и не связан с e-schools.by, РИОС и школами.</p>
+    </div>
+    <nav class="footer-col" aria-label="Проект">
+      <p class="footer-title">Проект</p>
+      <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub: morkxdddd/e-schools-by-fix</a>
+      <a href="{{RELEASES_URL}}" target="_blank" rel="noopener noreferrer">Релизы</a>
+      <a href="{{ISSUES_URL}}" target="_blank" rel="noopener noreferrer">Проблемы и предложения</a>
+      <a href="{{LICENSE_URL}}" target="_blank" rel="noopener noreferrer">Лицензия</a>
+    </nav>
+    <nav class="footer-col" aria-label="На сайте">
+      <p class="footer-title">На сайте</p>
+      <a href="{{BASE}}bezopasnost/">Безопасность</a>
+      <a href="{{BASE}}voprosy/">Вопросы</a>
+      <a href="{{BASE}}kak-polzovatsya/">Как пользоваться</a>
+      <a href="#top">Наверх</a>
+    </nav>
+  </div>
+  <div class="wrap footer-bottom">
+    <p class="num">Chrome {{CHROME_VERSION}} · Android {{ANDROID_VERSION}} · проверено {{UPDATED_AT}}</p>
+    <p>Лицензия — личное некоммерческое использование. © {{YEAR}} ЭЖ+</p>
+  </div>
+</footer>
+<script src="{{BASE}}assets/js/site.js" defer></script>
+</body>
+</html>
