@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "generatedAt": "2026-12-18T17:58:58.796Z",
+  "siteUrl": "https://morkxdddd.github.io/e-schools-by-fix/",
+  "chrome": {
+    "version": "1.18.19",
+    "tag": "v1.18.19",
+    "filename": "ESPlus-1.18.19.zip",
+    "href": "downloads/ESPlus-1.18.19.zip",
+    "size": 153971,
+    "sizeLabel": "150 КБ",
+    "sha256": "8953b71f42761656cd08d4ca1de92c84b9f3951a962aa74ad0a2e69b972b6f21",
+    "publishedAt": "2026-12-17T13:27:39Z",
+    "assetUpdatedAt": "2026-12-18T10:04:55Z",
+    "hasAutologin": true,
+    "requiresOauthHost": true,
+    "releaseUrl": "https://github.com/morkxdddd/e-schools-by-fix/releases/tag/v1.18.19"
+  },
+  "android": {
+    "version": "1.18.19",
+    "tag": "v1.18.19",
+    "filename": "ESPlus-1.18.19.apk",
+    "href": "downloads/ESPlus-1.18.19.apk",
+    "size": 122571,
+    "sizeLabel": "120 КБ",
+    "sha256": "3018d1e6f1911b760ce7ee8901637cc6d4dfbe51e09717945fd9780fbbfebae0",
+    "publishedAt": "2026-12-17T13:27:39Z",
+    "assetUpdatedAt": "2026-12-17T13:27:38Z",
+    "hasAutologin": false,
+    "releaseUrl": "https://github.com/morkxdddd/e-schools-by-fix/releases/tag/v1.18.19"
+  },
+  "checks": {
+    "chrome": true,
+    "android": true
+  }
+}

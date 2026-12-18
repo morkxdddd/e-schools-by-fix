@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://morkxdddd.github.io/e-schools-by-fix/sitemap.xml
