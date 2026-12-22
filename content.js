@@ -39,10 +39,13 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.24";
+    return "1.18.25";
   })();
   const JOURNAL_SCROLL_TIMELINE =
-    typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("animation-timeline", "scroll(inline)");
+    typeof globalThis !== "undefined" &&
+    !!globalThis.CSS &&
+    typeof globalThis.CSS.supports === "function" &&
+    globalThis.CSS.supports("animation-timeline", "scroll(inline)");
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
   const DEFAULT_ROLE_PASSWORD = {
