@@ -60,7 +60,6 @@ android {
 // into the APK assets at build time instead of maintaining a second copy in git.
 val syncContentScript = tasks.register<Copy>("syncContentScript") {
     from(rootProject.file("../content.js"))
-    from(rootProject.file("../login.js"))
     into(layout.buildDirectory.dir("generated/esplus/assets"))
 }
 

@@ -39,14 +39,11 @@ public final class MainActivity extends Activity {
     private static final String TAG = "ESPlusWebView";
     private static final String START_URL = "https://staff.e-schools.by/";
     private static final String STAFF_HOST = "staff.e-schools.by";
-    private static final String OAUTH_HOST = "oauth.rios.unibel.by";
-    private static final String OAUTH_LOGIN_PATH = "/Account/Login";
     // The site redirects to this OAuth server before showing the staff portal.
     private static final String[] ALLOWED_DOMAINS = {"e-schools.by", "rios.unibel.by"};
 
     private WebView webView;
     private String contentScript;
-    private String loginScript;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -150,17 +147,11 @@ public final class MainActivity extends Activity {
         String host = uri.getHost();
         if (host == null) return;
 
+        if (!STAFF_HOST.equalsIgnoreCase(host)) return;
         String script;
         try {
-            if (STAFF_HOST.equalsIgnoreCase(host)) {
-                if (contentScript == null) contentScript = readAsset("content.js");
-                script = contentScript;
-            } else if (OAUTH_HOST.equalsIgnoreCase(host) && isOAuthLoginPath(uri.getPath())) {
-                if (loginScript == null) loginScript = readAsset("login.js");
-                script = loginScript;
-            } else {
-                return;
-            }
+            if (contentScript == null) contentScript = readAsset("content.js");
+            script = contentScript;
 
             String shim = readAsset("storage_shim.js");
             webView.evaluateJavascript(shim, null);
@@ -168,12 +159,6 @@ public final class MainActivity extends Activity {
         } catch (Exception e) {
             Log.e(TAG, "Failed to inject the extension", e);
         }
-    }
-
-    private static boolean isOAuthLoginPath(String path) {
-        if (path == null || path.isEmpty()) return false;
-        String normalized = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-        return OAUTH_LOGIN_PATH.equalsIgnoreCase(normalized);
     }
 
     private String readAsset(String name) throws Exception {

@@ -1,5 +1,5 @@
 {
   "schema": 1,
-  "chrome": { "hasAutologin": true, "requiresOauthHost": true },
+  "chrome": { "hasAutologin": false, "requiresOauthHost": false },
   "android": { "hasAutologin": false }
 }

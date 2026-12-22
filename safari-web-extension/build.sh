@@ -97,7 +97,7 @@ make_icon 1024 icon_512x512@2x.png  "$ROOT/icons/icon128.png"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 # --- Web extension resources --------------------------------------------
-cp "$ROOT/manifest.json" "$ROOT/content.js" "$ROOT/login.js" "$ROOT/popup.html" "$ROOT/popup.js" "$EXT/Contents/Resources/"
+cp "$ROOT/manifest.json" "$ROOT/content.js" "$ROOT/popup.html" "$ROOT/popup.js" "$EXT/Contents/Resources/"
 cp -R "$ROOT/icons" "$EXT/Contents/Resources/icons"
 rm -f "$EXT/Contents/Resources/icons/.DS_Store"
 
