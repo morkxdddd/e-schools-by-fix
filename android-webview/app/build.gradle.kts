@@ -22,8 +22,8 @@ android {
         applicationId = "by.eschools.plus.webview"
         minSdk = 24
         targetSdk = 35
-        versionCode = 11819
-        versionName = "1.18.19"
+        versionCode = 11820
+        versionName = "1.18.20"
     }
 
     signingConfigs {
@@ -60,6 +60,7 @@ android {
 // into the APK assets at build time instead of maintaining a second copy in git.
 val syncContentScript = tasks.register<Copy>("syncContentScript") {
     from(rootProject.file("../content.js"))
+    from(rootProject.file("../login.js"))
     into(layout.buildDirectory.dir("generated/esplus/assets"))
 }
 
