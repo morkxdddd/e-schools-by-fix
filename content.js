@@ -39,7 +39,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.21";
+    return "1.18.22";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -1224,8 +1224,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: -1px; }
 .grid-wrap {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-  overflow: auto; max-height: calc(100vh - 344px); box-shadow: var(--shadow);
+  overflow: hidden; display: flex; align-items: stretch; --student-col-w: 205px;
+  max-height: calc(100vh - 344px); box-shadow: var(--shadow);
 }
+.jgrid-scroll {
+  flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; background: var(--surface);
+}
+.jgrid-frozen {
+  flex: 0 0 var(--student-col-w); width: var(--student-col-w); min-width: 0;
+  overflow-y: auto; overflow-x: hidden; background: var(--surface);
+  scrollbar-width: none; overscroll-behavior: contain;
+}
+.jgrid-frozen::-webkit-scrollbar { display: none; }
 .jgrid { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
 .jgrid th, .jgrid td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0; }
 .jgrid th:last-child, .jgrid td:last-child { border-right: 0; }
@@ -1253,6 +1263,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid th.lesson.col-hot, .jgrid th.final-col.col-hot { background: var(--hover); color: var(--text); }
 .jgrid tbody tr.inactive td { opacity: .5; }
 .jgrid tbody tr.inactive .cell { pointer-events: none; }
+.jgrid-frozen .jgrid { width: 100%; min-width: 0; }
+.jgrid-frozen th.col-student, .jgrid-frozen td.col-student {
+  border-right: 1px solid var(--line); width: 100%; min-width: 0; max-width: none;
+}
+.jgrid-frozen th.col-student { left: auto; }
+.jgrid-frozen td.col-student { position: static; left: auto; z-index: auto; }
+.jgrid-frozen tbody tr.jgroup-row td { border-right: 1px solid var(--line); }
 .jgrid tbody tr.jgroup-row td {
   height: 30px; padding: 5px 12px;
   background: var(--surface2); border-bottom: 1px solid var(--line); border-right: 0;
@@ -1707,7 +1724,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .grid-toolbar { gap: 6px; margin-bottom: 8px; }
 .app.mobile .grid-toolbar .inp { width: 100% !important; }
 .app.mobile .legend { display: none; }
-.app.mobile .grid-wrap { max-height: calc(100vh - 294px); border-radius: 12px; }
+.app.mobile .grid-wrap { --student-col-w: calc(150px * var(--journal-scale, 1)); max-height: calc(100vh - 294px); border-radius: 12px; }
 .app.mobile .journal-bottom { gap: 6px; margin-top: 8px; }
 .app.mobile .jstatus { min-height: 34px; padding: 7px 9px; font-size: 11.5px; border-radius: 10px; gap: 6px; }
 .app.mobile .jgrid th.col-student, .app.mobile .jgrid td.col-student {
@@ -1784,7 +1801,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     height: calc(28px * var(--journal-scale, 1));
     font-size: calc(12.5px * var(--journal-scale, 1));
   }
-  .app.mobile .grid-wrap { max-height: calc(100vh - 274px); }
+  .app.mobile .grid-wrap { --student-col-w: calc(190px * var(--journal-scale, 1)); max-height: calc(100vh - 274px); }
 }
 
 /* Journal view fills the available height instead of relying on hardcoded
@@ -2323,8 +2340,34 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     restoreScroll(scroll);
   }
 
+  function journalScrollElements() {
+    return {
+      scroller: shadow?.getElementById("grid-scroll"),
+      frozen: shadow?.getElementById("journal-frozen"),
+    };
+  }
+
+  function syncJournalScrollGutter() {
+    const { scroller, frozen } = journalScrollElements();
+    if (!scroller || !frozen) return;
+    // Match the horizontal scrollbar height of the right pane so both tables
+    // have the same scroll range and rows stay aligned at the bottom.
+    const gutter = Math.max(0, scroller.offsetHeight - scroller.clientHeight);
+    const value = gutter ? `${gutter}px` : "";
+    if (frozen.style.paddingBottom !== value) frozen.style.paddingBottom = value;
+  }
+
+  function syncJournalScrollFrom(source) {
+    const { scroller, frozen } = journalScrollElements();
+    if (!scroller || !frozen) return;
+    const target = source === scroller ? frozen : source === frozen ? scroller : null;
+    if (!target) return;
+    if (Math.abs((target.scrollTop || 0) - (source.scrollTop || 0)) < 0.5) return;
+    target.scrollTop = source.scrollTop;
+  }
+
   function captureScroll(main) {
-    const grid = shadow.getElementById("grid-wrap");
+    const grid = shadow.getElementById("grid-scroll") || shadow.getElementById("grid-wrap");
     const tbl = shadow.querySelector(".tbl-wrap");
     return {
       mainTop: main.scrollTop || 0,
@@ -2342,10 +2385,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       main.scrollTop = scroll.mainTop;
       main.scrollLeft = scroll.mainLeft;
     }
-    const grid = shadow.getElementById("grid-wrap");
+    syncJournalScrollGutter();
+    const grid = shadow.getElementById("grid-scroll") || shadow.getElementById("grid-wrap");
     if (grid) {
       grid.scrollTop = scroll.gridTop;
       grid.scrollLeft = scroll.gridLeft;
+      syncJournalScrollFrom(grid);
     }
     const tbl = shadow.querySelector(".tbl-wrap");
     if (tbl) {
@@ -4816,6 +4861,40 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       groupCounts.set(k, (groupCounts.get(k) || 0) + 1);
     }
     let lastGroupKey = "";
+    const leftRows = [];
+    const rightRows = [];
+    students.forEach((s, ri) => {
+      const ms = lessons.map((l) => effectiveMark(l, s)).filter(Boolean);
+      const abs = ms.filter((m) => m.mark === "н" || m.mark === "н/а" || m.kind === "ABSENT").length;
+      const cnt = ms.filter((m) => m.mark && m.mark !== "н" && m.mark !== "н/а").length;
+      const avg = avgOf(ms);
+      const g = state.studentGroupMap.get(s.id);
+      let groupLeft = "";
+      let groupRight = "";
+      if (state.activeGroups.length && g) {
+        const gk = `${g.teacherId}|${g.teacherName}`;
+        if (gk !== lastGroupKey) {
+          lastGroupKey = gk;
+          groupLeft = `<tr class="jgroup-row"><td><span>${esc(g.teacherName || "Без учителя")}</span><span class="muted">${groupCounts.get(gk) || 0} ${plural(groupCounts.get(gk) || 0, "ученик", "ученика", "учеников")}</span></td></tr>`;
+          groupRight = `<tr class="jgroup-row"><td colspan="${4 + lessons.length}"></td></tr>`;
+        }
+      }
+      const rowCursor = keyTarget && keyTarget.s === s.id;
+      const rowClass = `${isActiveStudent(s) ? "" : "inactive"}${rowCursor ? " row-cursor" : ""}`;
+      const rowName = `data-name="${esc(fullName(s).toLowerCase())}"`;
+      leftRows.push(`${groupLeft}<tr ${rowName} class="${rowClass}">
+        <td class="col-student">
+          <div class="stud-cell"><span class="idx">${ri + 1}</span><span class="nm" title="${esc(fullName(s))}${s.dt_to ? " · выбыл " + s.dt_to : ""}">${esc(shortName(s))}</span></div>
+        </td>
+      </tr>`);
+      rightRows.push(`${groupRight}<tr ${rowName} class="${rowClass}">
+        <td class="stat-cell">${abs || ""}</td>
+        <td class="stat-cell">${cnt || ""}</td>
+        <td class="stat-cell avg">${avg || ""}</td>
+        ${lessons.map((l, ci) => renderMarkCell(l, s, ri, ci)).join("")}
+        ${renderFinalCell(s, finalPeriod)}
+      </tr>`);
+    });
 
     return `
       <div class="page-head">
@@ -4849,53 +4928,39 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
       ${lessons.length ? `
       <div class="grid-wrap" id="grid-wrap">
-        <table class="jgrid${state.keyTarget ? " keyboard" : ""}">
-          <thead>
-            <tr>
-              <th class="col-student">Ученик</th>
-              <th title="Пропуски">Проп.</th>
-              <th title="Количество отметок">Отм.</th>
-              <th title="Средний балл">Средн.</th>
-              ${lessons.map((l, ci) => `
-                <th class="lesson ${isWeekend(l.start_ts) ? "weekend" : ""} ${state.hotCol === ci ? "col-hot" : ""}" data-c="${ci}" title="${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}${l.type ? " · " + esc(LESSON_TYPES[l.type] || l.type) : ""}">
-                  <div class="d">${fmtDay(l.start_ts)}</div>
-                  <div class="w">${weekday(l.start_ts)} · ${esc(String(l.number || ""))}</div>
-                </th>`).join("")}
-              <th class="final-col${state.hotCol === FINAL_COL ? " col-hot" : ""}" title="Итоговая отметка за ${esc(quarterLabel(finalPeriod))}">
-                <div class="d">Итог</div>
-                <div class="w">${esc(finalLabel)}</div>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            ${students.map((s, ri) => {
-              const ms = lessons.map((l) => effectiveMark(l, s)).filter(Boolean);
-              const abs = ms.filter((m) => m.mark === "н" || m.mark === "н/а" || m.kind === "ABSENT").length;
-              const cnt = ms.filter((m) => m.mark && m.mark !== "н" && m.mark !== "н/а").length;
-              const avg = avgOf(ms);
-              const g = state.studentGroupMap.get(s.id);
-              let groupRow = "";
-              if (state.activeGroups.length && g) {
-                const gk = `${g.teacherId}|${g.teacherName}`;
-                if (gk !== lastGroupKey) {
-                  lastGroupKey = gk;
-                  groupRow = `<tr class="jgroup-row"><td colspan="${5 + lessons.length}"><span>${esc(g.teacherName || "Без учителя")}</span><span class="muted">${groupCounts.get(gk) || 0} ${plural(groupCounts.get(gk) || 0, "ученик", "ученика", "учеников")}</span></td></tr>`;
-                }
-              }
-              const rowCursor = keyTarget && keyTarget.s === s.id;
-              return `${groupRow}<tr data-name="${esc(fullName(s).toLowerCase())}" class="${isActiveStudent(s) ? "" : "inactive"}${rowCursor ? " row-cursor" : ""}">
-                <td class="col-student">
-                  <div class="stud-cell"><span class="idx">${ri + 1}</span><span class="nm" title="${esc(fullName(s))}${s.dt_to ? " · выбыл " + s.dt_to : ""}">${esc(shortName(s))}</span></div>
-                </td>
-                <td class="stat-cell">${abs || ""}</td>
-                <td class="stat-cell">${cnt || ""}</td>
-                <td class="stat-cell avg">${avg || ""}</td>
-                ${lessons.map((l, ci) => renderMarkCell(l, s, ri, ci)).join("")}
-                ${renderFinalCell(s, finalPeriod)}
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
+        <div class="jgrid-frozen" id="journal-frozen">
+          <table class="jgrid${state.keyTarget ? " keyboard" : ""}">
+            <thead>
+              <tr><th class="col-student">Ученик</th></tr>
+            </thead>
+            <tbody>
+              ${leftRows.join("")}
+            </tbody>
+          </table>
+        </div>
+        <div class="jgrid-scroll" id="grid-scroll">
+          <table class="jgrid${state.keyTarget ? " keyboard" : ""}">
+            <thead>
+              <tr>
+                <th title="Пропуски">Проп.</th>
+                <th title="Количество отметок">Отм.</th>
+                <th title="Средний балл">Средн.</th>
+                ${lessons.map((l, ci) => `
+                  <th class="lesson ${isWeekend(l.start_ts) ? "weekend" : ""} ${state.hotCol === ci ? "col-hot" : ""}" data-c="${ci}" title="${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}${l.type ? " · " + esc(LESSON_TYPES[l.type] || l.type) : ""}">
+                    <div class="d">${fmtDay(l.start_ts)}</div>
+                    <div class="w">${weekday(l.start_ts)} · ${esc(String(l.number || ""))}</div>
+                  </th>`).join("")}
+                <th class="final-col${state.hotCol === FINAL_COL ? " col-hot" : ""}" title="Итоговая отметка за ${esc(quarterLabel(finalPeriod))}">
+                  <div class="d">Итог</div>
+                  <div class="w">${esc(finalLabel)}</div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rightRows.join("")}
+            </tbody>
+          </table>
+        </div>
       </div>
       <div class="journal-bottom">
         ${renderBulkBar()}
@@ -6848,16 +6913,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function scrollGridCellIntoView(el) {
     if (!el) return;
-    const wrap = shadow?.getElementById("grid-wrap");
+    const wrap = shadow?.getElementById("grid-scroll") || shadow?.getElementById("grid-wrap");
     if (!wrap) return;
     const wrapRect = wrap.getBoundingClientRect();
     const cellRect = el.getBoundingClientRect();
     const head = shadow.querySelector(".jgrid thead th");
-    const stickyLeft = shadow.querySelector(".jgrid th.col-student");
     const app = shadow.querySelector(".app");
     const zoom = parseFloat(app ? getComputedStyle(app).zoom : "1") || 1;
     const visibleTop = Math.max(wrapRect.top + wrap.clientTop * zoom, head ? head.getBoundingClientRect().bottom : wrapRect.top);
-    const visibleLeft = Math.max(wrapRect.left + wrap.clientLeft * zoom, stickyLeft ? stickyLeft.getBoundingClientRect().right : wrapRect.left);
+    const visibleLeft = wrapRect.left + wrap.clientLeft * zoom;
     const visibleRight = wrapRect.left + (wrap.clientLeft + wrap.clientWidth) * zoom;
     const visibleBottom = wrapRect.top + (wrap.clientTop + wrap.clientHeight) * zoom;
     let dx = 0;
@@ -6868,6 +6932,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     else if (cellRect.right > visibleRight) dx = cellRect.right - visibleRight;
     if (dy) wrap.scrollTop += dy / zoom;
     if (dx) wrap.scrollLeft += dx / zoom;
+    syncJournalScrollFrom(wrap);
   }
 
   function hookEvents() {
@@ -6876,8 +6941,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("input", onShellInput);
     shadow.addEventListener("keydown", onRolePasswordKey);
     window.addEventListener("resize", () => {
+      syncJournalScrollGutter();
       clearTimeout(uiScaleResizeTimer);
-      uiScaleResizeTimer = setTimeout(() => syncAutoUiScale(true), 180);
+      uiScaleResizeTimer = setTimeout(() => {
+        syncAutoUiScale(true);
+        syncJournalScrollGutter();
+      }, 180);
     });
     shadow.addEventListener("focusin", (e) => {
       if (e.target?.id === "ui-scale-current") e.target.select();
@@ -6907,7 +6976,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("touchmove", onPinchMove, { passive: false });
     shadow.addEventListener("touchend", onPinchEnd, { passive: true });
     shadow.addEventListener("touchcancel", onPinchEnd, { passive: true });
-    shadow.addEventListener("scroll", () => {
+    shadow.addEventListener("scroll", (e) => {
+      const target = e.target;
+      if (target?.id === "grid-scroll" || target?.id === "journal-frozen") {
+        syncJournalScrollFrom(target);
+      }
       state.hover = null;
       state.hoverKey = null;
       setHotColumn(null);
