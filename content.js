@@ -39,7 +39,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.26";
+    return "1.18.27";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -1843,11 +1843,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.journal-only .journal-exit { display: inline-flex; }
 
 /* Android WebView drops sticky table cells while scrolling. Keep the student
-   names in a fixed left pane beside the horizontally scrolling marks table.
-   Both panes live inside one shared vertical scroller so rows stay together. */
+   names in a fixed left pane and dates in a fixed top pane beside one 2D
+   scroller for the marks table. A single scroller gives native diagonal
+   panning; scroll-driven animations move the names and date header in sync
+   with the compositor, with a JS transform fallback for older WebViews. */
 .app.mobile .grid-wrap.jgrid-split {
   --student-col-w: calc(150px * var(--journal-scale, 1));
   --journal-row-h: calc(40px * var(--journal-scale, 1));
+  --journal-scroll-x: 0px;
+  --journal-scroll-y: 0px;
+  timeline-scope: --journal-scroll-x, --journal-scroll-y;
   display: flex; flex-direction: column; overflow: hidden; padding: 0;
   background: var(--surface);
 }
@@ -1855,7 +1860,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.journal-only .grid-wrap.jgrid-split .jgrid { height: auto; }
 .jgrid-split-head {
   flex: none; display: flex; align-items: stretch; min-width: 0;
-  overflow: hidden; background: var(--surface2);
+  overflow: hidden; background: var(--surface2); position: relative; z-index: 3;
 }
 .jgrid-split-head .jgrid { border-spacing: 0; }
 .jgrid-split-head .jgrid-head-left {
@@ -1868,22 +1873,44 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   position: static; top: auto; height: calc(44px * var(--journal-scale, 1));
   border-bottom: 1px solid var(--line);
 }
-.jgrid-body-scroll {
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
-  overscroll-behavior: contain; scrollbar-width: none;
+.jgrid-split-body {
+  flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch;
+  width: 100%; min-width: 0; overflow: hidden;
 }
-.jgrid-body-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
-.jgrid-split-body { display: flex; align-items: flex-start; width: 100%; min-width: 0; }
-.jgrid-split-body .jgrid-left {
+.jgrid-names-clip {
   flex: 0 0 var(--student-col-w); width: var(--student-col-w);
-  table-layout: fixed; min-width: 0; height: auto;
+  overflow: hidden; background: var(--surface); position: relative; z-index: 2;
 }
-.jgrid-split-body .jgrid-data-scroll {
-  flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden;
-  overscroll-behavior-x: contain; scrollbar-width: none;
+.jgrid-names-clip .jgrid-left {
+  width: 100%; table-layout: fixed; min-width: 0; height: auto;
+  will-change: transform;
 }
-.jgrid-split-body .jgrid-data-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
-.jgrid-split-body .jgrid-right { width: max-content; min-width: 100%; height: auto; }
+.jgrid-scroll {
+  flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto;
+  overscroll-behavior: contain; scrollbar-width: none;
+  -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y;
+  scroll-timeline: --journal-scroll-x inline, --journal-scroll-y block;
+}
+.jgrid-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.jgrid-scroll .jgrid-right { width: max-content; min-width: 100%; height: auto; }
+@supports (animation-timeline: scroll()) and (timeline-scope: --journal-scroll-x) {
+  .app.mobile .jgrid-split #jgrid-head-table {
+    animation: journal-head-x linear both;
+    animation-timeline: --journal-scroll-x;
+  }
+  .app.mobile .jgrid-split #jgrid-left {
+    animation: journal-names-y linear both;
+    animation-timeline: --journal-scroll-y;
+  }
+}
+@keyframes journal-head-x {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(calc(-1 * var(--journal-scroll-x, 0px)), 0, 0); }
+}
+@keyframes journal-names-y {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, calc(-1 * var(--journal-scroll-y, 0px)), 0); }
+}
 .app.mobile .jgrid-split .jgrid th.col-student,
 .app.mobile .jgrid-split .jgrid td.col-student {
   position: static; left: auto; z-index: auto; transform: none;
@@ -2422,14 +2449,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function captureScroll(main) {
     const grid = shadow.getElementById("grid-wrap");
-    const scrollGrid = shadow.getElementById("grid-body-scroll");
-    const dataScroll = shadow.getElementById("grid-data-scroll");
+    const scrollGrid = shadow.getElementById("grid-scroll");
     const tbl = shadow.querySelector(".tbl-wrap");
     return {
       mainTop: main.scrollTop || 0,
       mainLeft: main.scrollLeft || 0,
       gridTop: scrollGrid ? scrollGrid.scrollTop || 0 : grid?.scrollTop || 0,
-      gridLeft: dataScroll ? dataScroll.scrollLeft || 0 : grid?.scrollLeft || 0,
+      gridLeft: scrollGrid ? scrollGrid.scrollLeft || 0 : grid?.scrollLeft || 0,
       tblTop: tbl?.scrollTop || 0,
       tblLeft: tbl?.scrollLeft || 0,
     };
@@ -2442,16 +2468,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       main.scrollLeft = scroll.mainLeft;
     }
     const grid = shadow.getElementById("grid-wrap");
-    const scrollGrid = shadow.getElementById("grid-body-scroll");
-    const dataScroll = shadow.getElementById("grid-data-scroll");
+    const scrollGrid = shadow.getElementById("grid-scroll");
     if (scrollGrid) {
       scrollGrid.scrollTop = scroll.gridTop;
+      scrollGrid.scrollLeft = scroll.gridLeft;
     } else if (grid) {
       grid.scrollTop = scroll.gridTop;
-    }
-    if (dataScroll) {
-      dataScroll.scrollLeft = scroll.gridLeft;
-    } else if (grid) {
       grid.scrollLeft = scroll.gridLeft;
     }
     syncJournalSplitHeader();
@@ -2466,11 +2488,40 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     restoreScroll({ mainTop: 0, mainLeft: 0, gridTop: 0, gridLeft: 0, tblTop: 0, tblLeft: 0 });
   }
 
+  function journalScrollTimelineSupported() {
+    const css = globalThis.CSS;
+    return !!(
+      css &&
+      typeof css.supports === "function" &&
+      css.supports("animation-timeline", "scroll()") &&
+      css.supports("timeline-scope", "--journal-scroll-x")
+    );
+  }
+
   function syncJournalSplitHeader() {
-    const scroller = shadow?.getElementById("grid-data-scroll");
+    const scroller = shadow?.getElementById("grid-scroll");
     const head = shadow?.getElementById("jgrid-head-table");
-    if (!scroller || !head) return;
-    head.style.transform = `translate3d(${-(scroller.scrollLeft || 0)}px, 0, 0)`;
+    const names = shadow?.getElementById("jgrid-left");
+    const wrap = shadow?.getElementById("grid-wrap");
+    if (!scroller || !head || !names || !wrap) return;
+    const left = Math.max(0, scroller.scrollLeft || 0);
+    const top = Math.max(0, scroller.scrollTop || 0);
+    const maxX = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+    const maxY = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const style = wrap.style;
+    const x = `${maxX}px`;
+    const y = `${maxY}px`;
+    if (style.getPropertyValue("--journal-scroll-x") !== x) style.setProperty("--journal-scroll-x", x);
+    if (style.getPropertyValue("--journal-scroll-y") !== y) style.setProperty("--journal-scroll-y", y);
+    if (journalScrollTimelineSupported()) {
+      if (head.style.transform) head.style.transform = "";
+      if (names.style.transform) names.style.transform = "";
+    } else {
+      const hx = `translate3d(${-left}px, 0, 0)`;
+      const ny = `translate3d(0, ${-top}px, 0)`;
+      if (head.style.transform !== hx) head.style.transform = hx;
+      if (names.style.transform !== ny) names.style.transform = ny;
+    }
   }
 
   function setView(view) {
@@ -5005,12 +5056,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
             <table class="jgrid jgrid-head-table" id="jgrid-head-table"><thead><tr>${statsHead}${lessonHeads}${finalHead}</tr></thead></table>
           </div>
         </div>
-        <div class="jgrid-body-scroll" id="grid-body-scroll">
-          <div class="jgrid-split-body">
+        <div class="jgrid-split-body">
+          <div class="jgrid-names-clip">
             <table class="jgrid jgrid-left${keyboardClass}" id="jgrid-left"><tbody>${leftRows.join("")}</tbody></table>
-            <div class="jgrid-data-scroll" id="grid-data-scroll">
-              <table class="jgrid jgrid-right${keyboardClass}" id="jgrid-right"><tbody>${rightRows.join("")}</tbody></table>
-            </div>
+          </div>
+          <div class="jgrid-scroll" id="grid-scroll">
+            <table class="jgrid jgrid-right${keyboardClass}" id="jgrid-right"><tbody>${rightRows.join("")}</tbody></table>
           </div>
         </div>
       </div>` : `
@@ -7014,27 +7065,22 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const cellRect = el.getBoundingClientRect();
     const app = shadow.querySelector(".app");
     const zoom = parseFloat(app ? getComputedStyle(app).zoom : "1") || 1;
-    const dataScroll = shadow.getElementById("grid-data-scroll");
-    const bodyScroll = shadow.getElementById("grid-body-scroll");
-    if (dataScroll && bodyScroll) {
-      const dataRect = dataScroll.getBoundingClientRect();
-      const bodyRect = bodyScroll.getBoundingClientRect();
-      const head = shadow.querySelector(".jgrid-split-head th");
-      const visibleTop = Math.max(bodyRect.top + bodyScroll.clientTop * zoom, head ? head.getBoundingClientRect().bottom : bodyRect.top);
-      const visibleBottom = bodyRect.top + (bodyScroll.clientTop + bodyScroll.clientHeight) * zoom;
-      const visibleLeft = dataRect.left + dataScroll.clientLeft * zoom;
-      const visibleRight = dataRect.left + (dataScroll.clientLeft + dataScroll.clientWidth) * zoom;
+    const splitScroll = shadow.getElementById("grid-scroll");
+    if (splitScroll) {
+      const scrollRect = splitScroll.getBoundingClientRect();
+      const visibleTop = scrollRect.top + splitScroll.clientTop * zoom;
+      const visibleBottom = scrollRect.top + (splitScroll.clientTop + splitScroll.clientHeight) * zoom;
+      const visibleLeft = scrollRect.left + splitScroll.clientLeft * zoom;
+      const visibleRight = scrollRect.left + (splitScroll.clientLeft + splitScroll.clientWidth) * zoom;
       let dx = 0;
       let dy = 0;
       if (cellRect.top < visibleTop) dy = cellRect.top - visibleTop;
       else if (cellRect.bottom > visibleBottom) dy = cellRect.bottom - visibleBottom;
       if (cellRect.left < visibleLeft) dx = cellRect.left - visibleLeft;
       else if (cellRect.right > visibleRight) dx = cellRect.right - visibleRight;
-      if (dy) bodyScroll.scrollTop += dy / zoom;
-      if (dx) {
-        dataScroll.scrollLeft += dx / zoom;
-        syncJournalSplitHeader();
-      }
+      if (dy) splitScroll.scrollTop += dy / zoom;
+      if (dx) splitScroll.scrollLeft += dx / zoom;
+      if (dx || dy) syncJournalSplitHeader();
       return;
     }
     const wrapRect = wrap.getBoundingClientRect();
@@ -7096,7 +7142,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("touchend", onPinchEnd, { passive: true });
     shadow.addEventListener("touchcancel", onPinchEnd, { passive: true });
     shadow.addEventListener("scroll", (e) => {
-      if (e.target?.id === "grid-data-scroll") syncJournalSplitHeader();
+      if (e.target?.id === "grid-scroll") syncJournalSplitHeader();
       state.hover = null;
       state.hoverKey = null;
       setHotColumn(null);
