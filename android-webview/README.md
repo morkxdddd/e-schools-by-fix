@@ -52,13 +52,13 @@ app/build/outputs/apk/release/app-release.apk
 Готовая подписанная release-сборка лежит рядом с README:
 
 ```text
-android-webview/ESPlus-1.18.23.apk
+android-webview/ESPlus-1.18.24.apk
 ```
 
 SHA-256:
 
 ```text
-5386384b9642324556c7e4e35065c291c81c5b355c39f31ae097716c38f846fc
+93381b939abac5387c092a2123e8a4ca0c03a5b4693c64d309bdf200db8cf693
 ```
 
 Сертификат подписи (SHA-256):

@@ -45,7 +45,7 @@ chmod +x build.sh
 
 ```text
 build/ESPlus.app
-build/ESPlus-1.18.23-safari.zip
+build/ESPlus-1.18.24-safari.zip
 ```
 
 Версия берётся из корневого `manifest.json`. После любого изменения `content.js` или `manifest.json` в корне достаточно снова запустить `./build.sh`.

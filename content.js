@@ -39,8 +39,10 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.18.23";
+    return "1.18.24";
   })();
+  const JOURNAL_SCROLL_TIMELINE =
+    typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("animation-timeline", "scroll(inline)");
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
   const DEFAULT_ROLE_PASSWORD = {
@@ -1238,10 +1240,27 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid thead th.lesson.weekend { color: var(--danger); }
 .jgrid thead th .d { font-size: 12px; color: var(--text); font-weight: 700; }
 .jgrid thead th .w { font-size: 9.5px; font-weight: 550; }
+@keyframes journal-freeze-x {
+  from { transform: translate3d(0px, 0, 0); }
+  to { transform: translate3d(var(--journal-freeze-max, 0px), 0, 0); }
+}
 .jgrid th.col-student, .jgrid td.col-student {
   position: relative; left: 0; z-index: 4; background: var(--surface);
-  transform: translateX(var(--journal-freeze-x, 0px));
+  transform: translate3d(var(--journal-freeze-x, 0px), 0, 0);
   min-width: 205px; max-width: 205px; text-align: left; padding: 0 12px;
+}
+@supports (animation-timeline: scroll(inline)) {
+  /* Scroll timeline keeps the frozen column on the compositor thread so it
+     moves together with native horizontal scrolling, without JS lag. */
+  .jgrid th.col-student, .jgrid td.col-student {
+    animation: journal-freeze-x linear both;
+    animation-timeline: scroll(nearest inline);
+  }
+}
+@supports not (animation-timeline: scroll(inline)) {
+  .jgrid th.col-student, .jgrid td.col-student {
+    transform: translateX(var(--journal-freeze-x, 0px));
+  }
 }
 .jgrid thead th.col-student {
   position: sticky; top: 0; left: auto; z-index: 6; background: var(--surface2);
@@ -2369,6 +2388,15 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const grid = shadow?.getElementById("grid-wrap");
     const table = grid?.querySelector(".jgrid");
     if (!grid || !table) return;
+    if (JOURNAL_SCROLL_TIMELINE) {
+      // CSS scroll timeline animates cells on the compositor from 0 to the
+      // maximum horizontal scroll. Only the range needs updating on layout.
+      const max = Math.max(0, grid.scrollWidth - grid.clientWidth);
+      if (table.style.getPropertyValue("--journal-freeze-max") !== `${max}px`) {
+        table.style.setProperty("--journal-freeze-max", `${max}px`);
+      }
+      return;
+    }
     table.style.setProperty("--journal-freeze-x", `${grid.scrollLeft || 0}px`);
   }
 
@@ -6926,7 +6954,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     shadow.addEventListener("touchend", onPinchEnd, { passive: true });
     shadow.addEventListener("touchcancel", onPinchEnd, { passive: true });
     shadow.addEventListener("scroll", (e) => {
-      if (e.target?.id === "grid-wrap") syncJournalFreeze();
+      if (e.target?.id === "grid-wrap" && !JOURNAL_SCROLL_TIMELINE) syncJournalFreeze();
       state.hover = null;
       state.hoverKey = null;
       setHotColumn(null);
