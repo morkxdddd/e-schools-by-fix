@@ -210,7 +210,7 @@
   }
 
   function bindForm(f) {
-    f.form.addEventListener("submit", (e) => {
+    f.form.addEventListener("submit", () => {
       if (bypassSubmit) return;
       if (!remember) return;
 
@@ -221,30 +221,28 @@
       // Let the browser handle empty fields; server will show its validation.
       if (remember.checked && (!login || !pass)) return;
 
-      e.preventDefault();
-
-      const saveTask = remember.checked
-        ? storageSet({
-            [AUTOLOGIN_KEY]: {
-              enabled: true,
-              login,
-              password: pass,
-              savedAt: saved?.login === login && saved?.password === pass && saved.savedAt ? saved.savedAt : now,
-              updatedAt: now,
-              failedAt: 0,
-            },
-            [ATTEMPT_KEY]: { at: now, login },
-          })
-        : storageSet({
-            [AUTOLOGIN_KEY]: { enabled: false, updatedAt: now },
-            [ATTEMPT_KEY]: null,
-          });
-
-      saveTask.then(() => {
-        bypassSubmit = true;
-        submitForm(f);
-        bypassSubmit = false;
-      });
+      // Never block the native submit while credentials are being stored:
+      // slow or broken storage must not make the «Вход» button dead.
+      if (remember.checked) {
+        const record = {
+          enabled: true,
+          login,
+          password: pass,
+          savedAt: saved?.login === login && saved?.password === pass && saved.savedAt ? saved.savedAt : now,
+          updatedAt: now,
+          failedAt: 0,
+        };
+        saved = normalizeSaved(record);
+        void storageSet({
+          [AUTOLOGIN_KEY]: record,
+          [ATTEMPT_KEY]: { at: now, login },
+        });
+      } else {
+        void storageSet({
+          [AUTOLOGIN_KEY]: { enabled: false, updatedAt: now },
+          [ATTEMPT_KEY]: null,
+        });
+      }
     });
   }
 
