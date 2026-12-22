@@ -99,6 +99,7 @@
 
   const NUMERIC = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
   const SYMBOLS = ["н", "зач.", "незач.", "освоб.", "осв.", "не осв."];
+  const FINAL_COL = "__final__";
 
   const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
   const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
@@ -851,6 +852,7 @@
     planLessons: [],
     focus: null,
     keyTarget: null,
+    fracPending: null,
     finalMarks: {},
     finalPeriod: "FIRST_QUARTER",
     search: "",
@@ -1241,10 +1243,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   min-width: 205px; max-width: 205px; text-align: left; padding: 0 12px;
 }
 .jgrid thead th.col-student { z-index: 6; background: var(--surface2); }
+.jgrid th.final-col, .jgrid td.final-col {
+  min-width: 60px; width: 60px;
+}
+.jgrid thead th.final-col { color: var(--primary-text); }
 .jgrid tbody tr:hover td { background: var(--hover); }
 .jgrid tbody tr:hover td.col-student { background: var(--hover); }
 .jgrid td.col-hot { background: var(--hover); }
-.jgrid th.lesson.col-hot { background: var(--hover); color: var(--text); }
+.jgrid th.lesson.col-hot, .jgrid th.final-col.col-hot { background: var(--hover); color: var(--text); }
 .jgrid tbody tr.inactive td { opacity: .5; }
 .jgrid tbody tr.inactive .cell { pointer-events: none; }
 .jgrid tbody tr.jgroup-row td {
@@ -1273,7 +1279,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .jgrid.keyboard .cell:hover { background: transparent; }
 .jgrid.keyboard .cell:hover .plus { opacity: 0; }
 .jgrid.keyboard td.col-hot { background: color-mix(in srgb, var(--primary) 7%, var(--hover)); }
-.jgrid.keyboard th.lesson.col-hot { background: color-mix(in srgb, var(--primary) 8%, var(--hover)); color: var(--text); }
+.jgrid.keyboard th.lesson.col-hot, .jgrid.keyboard th.final-col.col-hot { background: color-mix(in srgb, var(--primary) 8%, var(--hover)); color: var(--text); }
 .jgrid.keyboard tbody tr.row-cursor td { background: var(--hover); }
 .jgrid.keyboard tbody tr.row-cursor td.col-student { background: var(--hover); }
 .jgrid.keyboard tbody tr:hover td.col-hot,
@@ -1310,7 +1316,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .savebar {
   position: sticky; bottom: 0; margin-top: 12px; display: flex; align-items: center; gap: 10px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px;
-  box-shadow: var(--shadow-lg); animation: slideUp .16s ease; z-index: 5;
+  box-shadow: var(--shadow-lg); z-index: 5;
 }
 .savebar .cnt { font-weight: 700; font-size: 12.5px; }
 .draft-pill {
@@ -1692,11 +1698,12 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.mobile .stud-cell .nm { font-size: 13px; }
 .app.mobile .stat-cell { font-size: 12px; }
 .app.mobile .head-actions {
-  width: 100%; gap: 6px; overflow-x: auto; flex-wrap: nowrap;
+  width: 100%; gap: 5px; overflow-x: auto; flex-wrap: nowrap;
   padding-bottom: 2px; scrollbar-width: none;
 }
 .app.mobile .head-actions::-webkit-scrollbar { display: none; }
 .app.mobile .head-actions .btn, .app.mobile .head-actions .select { flex: none; }
+.app.mobile .head-actions .btn { padding: 0 10px; }
 .app.mobile .grid-toolbar { gap: 6px; margin-bottom: 8px; }
 .app.mobile .grid-toolbar .inp { width: 100% !important; }
 .app.mobile .legend { display: none; }
@@ -1707,6 +1714,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   min-width: calc(150px * var(--journal-scale, 1));
   max-width: calc(150px * var(--journal-scale, 1));
   padding: 0 8px;
+}
+.app.mobile .jgrid th.final-col, .app.mobile .jgrid td.final-col {
+  min-width: calc(54px * var(--journal-scale, 1));
+  width: calc(54px * var(--journal-scale, 1));
 }
 .app.mobile .jgrid thead th { height: calc(44px * var(--journal-scale, 1)); }
 .app.mobile .jgrid thead th.lesson { min-width: calc(44px * var(--journal-scale, 1)); }
@@ -1776,11 +1787,29 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   .app.mobile .grid-wrap { max-height: calc(100vh - 274px); }
 }
 
+/* Journal view fills the available height instead of relying on hardcoded
+   100vh offsets; the table stretches and scrolls inside the remaining space. */
+.main.journal-mode {
+  display: flex; flex-direction: column; overflow: hidden; min-height: 0;
+}
+.main.journal-mode > .page-head,
+.main.journal-mode > .grid-toolbar,
+.main.journal-mode > .pill { flex: none; }
+.main.journal-mode .grid-wrap {
+  flex: 1 1 auto; min-height: 0; max-height: none; height: auto;
+}
+.main.journal-mode .jgrid { height: 100%; }
+.main.journal-mode .journal-bottom {
+  flex: none; position: static; margin-top: 10px;
+}
+.app .main.journal-mode .grid-wrap { max-height: none; }
+
 /* Journal-only: hide the app chrome and leave the mark grid on screen. */
 .app.journal-only {
   width: 100%;
   height: 100%;
   max-height: none; border: 0; border-radius: 0;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
@@ -1789,15 +1818,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .app.journal-only .sidebar,
 .app.journal-only .nav-backdrop,
 .app.journal-only .page-head,
-.app.journal-only .grid-toolbar { display: none; }
-.app.journal-only .main { grid-row: 1; grid-column: 1; padding: 0; overflow: hidden; }
-.app.journal-only .grid-wrap {
-  max-height: 100vh !important; height: 100%; border: 0; border-radius: 0;
+.app.journal-only .grid-toolbar,
+.app.journal-only .main > .pill { display: none; }
+.app.journal-only .main {
+  grid-row: 1; grid-column: 1; padding: 0; overflow: hidden;
+  display: flex; flex-direction: column;
 }
-
-.app.journal-only .main:has(.journal-bottom) .grid-wrap { padding-bottom: 140px; }
+.app.journal-only .grid-wrap {
+  flex: 1 1 auto; min-height: 0; max-height: none !important; height: auto;
+  border: 0; border-radius: 0;
+}
 .app.journal-only .journal-bottom {
-  position: fixed; left: 8px; right: 8px; bottom: 8px; margin: 0; z-index: 55;
+  flex: none; position: static; margin: 0; padding: 6px 8px 8px;
+  background: var(--bg); z-index: 55;
 }
 .app.journal-only .journal-bottom .savebar { position: static !important; margin: 0; }
 .journal-exit {
@@ -1903,7 +1936,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <aside class="sidebar" id="sidebar"></aside>
           <div class="nav-backdrop" data-act="nav-close"></div>
           <main class="main" id="main"></main>
-          <button type="button" class="journal-exit" data-act="journal-only" title="Выйти из режима только журнала">${ic("collapse", 16)} Выйти</button>
+          <button type="button" class="journal-exit" data-act="journal-only" title="Выйти из режима «Расширить журнал»">${ic("collapse", 16)} Выйти</button>
         </div>
       </div>
     `;
@@ -1953,6 +1986,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.hover = null;
       state.hoverKey = null;
       state.hotCol = null;
+      state.fracPending = null;
       state.navOpen = false;
       state.journalOnly = false;
       if (state.loginPoll) {
@@ -2004,6 +2038,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
     if (!state.open) return;
     if (e.key === "Escape") {
+      state.fracPending = null;
       if (state.popover) {
         state.popover = null;
         renderPopover();
@@ -2062,7 +2097,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       return;
     }
     if (mod && (e.key === "s" || e.key === "ы")) {
-      if (state.view === "journal" && state.changes.size) {
+      if (state.view === "journal" && (state.changes.size || state.finalChanges.size)) {
         e.preventDefault();
         saveJournalChanges();
       } else if (state.view === "plan" && state.lessonChanges.size) {
@@ -2090,7 +2125,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     overlay?.classList.toggle("journal-only", state.journalOnly);
     const toggleBtn = shadow?.querySelector('.page-head [data-act="journal-only"]');
     if (toggleBtn) {
-      toggleBtn.innerHTML = `${ic(state.journalOnly ? "collapse" : "expand", 15)} ${state.journalOnly ? "Выйти" : "Только журнал"}`;
+      toggleBtn.innerHTML = `${ic(state.journalOnly ? "collapse" : "expand", 15)} ${state.journalOnly ? "Свернуть" : "Расширить журнал"}`;
     }
     if (!state.journalOnly) return;
     setNav(false);
@@ -2150,6 +2185,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.hotCol = ci;
     shadow.querySelectorAll(".jgrid .col-hot").forEach((el) => el.classList.remove("col-hot"));
     if (ci === null || ci === undefined || Number.isNaN(ci)) return;
+    if (ci === FINAL_COL) {
+      shadow.querySelector(".jgrid th.final-col")?.classList.add("col-hot");
+      shadow.querySelectorAll(".jgrid td.final-col").forEach((td) => td.classList.add("col-hot"));
+      return;
+    }
     shadow.querySelector(`.jgrid th.lesson[data-c="${ci}"]`)?.classList.add("col-hot");
     shadow.querySelectorAll(`.jgrid .cell[data-c="${ci}"]`).forEach((cell) => cell.closest("td")?.classList.add("col-hot"));
   }
@@ -2189,7 +2229,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <button class="nav-item ${state.view === "dashboard" ? "active" : ""}" data-act="view" data-view="dashboard">${ic("grid", 16)} Обзор</button>
       <button class="nav-item ${state.view === "journal" ? "active" : ""}" data-act="view" data-view="journal">${ic("book", 16)} Журнал${draftCount ? `<span class="badge" title="Черновики: ${draftCount}">${draftCount}</span>` : ""}</button>
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
-      <button class="nav-item ${state.view === "finals" ? "active" : ""}" data-act="view" data-view="finals">${ic("award", 16)} Итоговые</button>
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
       ${state.classTeacher && state.classTeacherClassId ? `<button class="nav-item ${state.view === "my-class" ? "active" : ""}" data-act="my-class">${ic("book", 16)} Мой класс</button>` : ""}
       ${state.headTeacher ? `<button class="nav-item ${state.view === "students" || state.view === "student-perf" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
@@ -2221,6 +2260,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   function renderMain() {
     if (!state.open) return;
     const main = shadow.getElementById("main");
+    if (!main) return;
+    main.classList.remove("journal-mode");
     if (!state.authError && !token()) state.authError = true;
     if (state.authError) {
       main.innerHTML = renderAuthView();
@@ -2245,7 +2286,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         content = renderPlanView();
         break;
       case "finals":
-        content = renderFinalsView();
+        // Итоговые отметки теперь показываются колонкой в обычном журнале.
+        state.view = "journal";
+        content = renderJournalView();
         break;
       case "classes":
         content = renderClassesView();
@@ -2271,6 +2314,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       default:
         content = renderDashboardView();
     }
+    main.classList.toggle(
+      "journal-mode",
+      state.view === "journal" && !!state.active && !state.loading && !!(state.lessons && state.lessons.length)
+    );
     const scroll = captureScroll(main);
     main.innerHTML = renderUpdateBanner() + content;
     restoreScroll(scroll);
@@ -2323,6 +2370,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.hover = null;
     state.hoverKey = null;
     state.hotCol = null;
+    state.fracPending = null;
     renderSidebar();
     renderMain();
     renderLayers();
@@ -2682,6 +2730,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.hover = null;
     state.hoverKey = null;
     state.hotCol = null;
+    state.fracPending = null;
     resetScroll();
     renderSidebar();
     renderMain();
@@ -2867,6 +2916,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function quarterLabel(id) {
     return state.quarters.find((q) => q.id === id)?.label || "четверть";
+  }
+
+  function quarterShortLabel(id) {
+    const label = state.quarters.find((q) => q.id === id)?.label || PERIODS.find((p) => p.id === id)?.label || "";
+    if (!label) return "итог";
+    if (label === "Годовая") return "год";
+    return label.replace(/четверть$/i, "четв.").replace(/четверти$/i, "чт.");
   }
 
   function assignmentCard(a, active) {
@@ -4262,10 +4318,11 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const beforeSig = historySnapshotSignature(before);
     fn();
     const afterSig = historySnapshotSignature(historySnapshot());
-    if (afterSig === beforeSig) return;
+    if (afterSig === beforeSig) return false;
     state.undoStack.push({ label, snapshot: before });
     if (state.undoStack.length > 50) state.undoStack.shift();
     state.redoStack.length = 0;
+    return true;
   }
 
   function restoreHistorySnapshot(snapshot) {
@@ -4281,6 +4338,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     state.hover = null;
     state.hoverKey = null;
     state.hotCol = null;
+    state.fracPending = null;
     syncDraftAfterClear();
     renderSidebar();
     renderMain();
@@ -4695,26 +4753,34 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function journalCursorTarget() {
     const target = state.keyTarget || state.hover || state.focus;
-    if (!target || !state.lessons?.length || !state.students?.length) return null;
-    const lesson = state.lessons.find((l) => l.uuid === target.l);
+    if (!target || !state.students?.length) return null;
     const student = state.students.find((s) => s.id === target.s);
-    if (!lesson || !student) return null;
-    return { lesson, student };
+    if (!student) return null;
+    const number = visibleStudents().findIndex((s) => s.id === student.id) + 1;
+    if (target.l === FINAL_COL) {
+      return { final: true, period: target.p || state.quarter, student, number: number || state.students.indexOf(student) + 1 };
+    }
+    if (!state.lessons?.length) return null;
+    const lesson = state.lessons.find((l) => l.uuid === target.l);
+    if (!lesson) return null;
+    return { lesson, student, number: number || state.students.indexOf(student) + 1 };
   }
 
-  function journalStatusContent(lesson, student) {
-    const date = fmtDate(lesson.start_ts);
-    const wd = weekday(lesson.start_ts);
-    const num = lesson.number ? ` · урок ${esc(lessonNumberLabel(lesson.number))}` : "";
-    const label = state.keyTarget ? "Прицел" : "Курсор";
-    return `<span class="jstatus-label">${label}</span><span class="jstatus-date">${esc(date)}${wd ? `, ${esc(wd)}` : ""}${num}</span><span class="jstatus-sep">·</span><span class="jstatus-person">${esc(fullName(student))}</span>`;
+  function journalStatusContent(cell) {
+    const person = `${cell.number}. ${shortName(cell.student)}`;
+    if (cell.final) {
+      return `<span class="jstatus-date">Итоговая · ${esc(periodLabel(cell.period))}</span><span class="jstatus-sep">·</span><span class="jstatus-person">${esc(person)}</span>`;
+    }
+    const lesson = cell.lesson;
+    const date = fmtDay(lesson.start_ts);
+    return `<span class="jstatus-date">${esc(date)}</span><span class="jstatus-sep">·</span><span class="jstatus-person">${esc(person)}</span>`;
   }
 
   function renderJournalStatusBar() {
     const cell = journalCursorTarget();
     return `<div class="jstatus" id="journal-status" aria-live="polite">${
       cell
-        ? journalStatusContent(cell.lesson, cell.student)
+        ? journalStatusContent(cell)
         : `<span class="jstatus-hint">Наведите курсор или выберите клетку — здесь появятся дата урока и ученик</span>`
     }</div>`;
   }
@@ -4724,7 +4790,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (!el) return;
     const cell = journalCursorTarget();
     el.innerHTML = cell
-      ? journalStatusContent(cell.lesson, cell.student)
+      ? journalStatusContent(cell)
       : `<span class="jstatus-hint">Наведите курсор или выберите клетку — здесь появятся дата урока и ученик</span>`;
   }
 
@@ -4739,8 +4805,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       return fullName(s).toLowerCase().includes(q);
     });
     const qOpts = state.quarters.map((q) => `<option value="${q.id}" ${q.id === state.quarter ? "selected" : ""}>${esc(q.label)}</option>`).join("");
-    const barCount = (state.changes.size ? 1 : 0) + (state.sel.size ? 1 : 0);
-    const gridStyle = barCount ? `max-height:calc(100vh - ${344 + barCount * 80}px)` : "";
+    const finalPeriod = state.quarter;
+    const finalLabel = quarterShortLabel(finalPeriod);
     const keyTarget = state.keyTarget;
     const groupCounts = new Map();
     for (const s of students) {
@@ -4760,9 +4826,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         <div class="head-actions">
           <select class="select" data-act="quarter">${qOpts}</select>
           <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
-          ${state.mobile
-            ? `<button class="btn" data-act="journal-only" title="Оставить только журнал на экране">${ic(state.journalOnly ? "collapse" : "expand", 15)} ${state.journalOnly ? "Выйти" : "Только журнал"}</button>`
-            : `<button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>`}
+          <button class="btn" data-act="journal-only" title="Оставить только журнал на весь экран — без шапки, меню и панели инструментов">${ic(state.journalOnly ? "collapse" : "expand", 15)} ${state.journalOnly ? "Свернуть" : "Расширить журнал"}</button>
+          ${state.mobile ? "" : `<button class="btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 15)} ${state.fullscreen ? "Свернуть" : "На весь экран"}</button>`}
           <button class="btn" data-act="plan-quick">${ic("calendar", 15)} План</button>
         </div>
       </div>
@@ -4770,6 +4835,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <div class="grid-toolbar">
         <input class="inp" data-act="search" placeholder="Поиск ученика…" value="${esc(state.search)}" style="width:220px">
         <div class="grow"></div>
+        <button class="btn sm" data-act="auto-finals" title="Выставить итоговые за четверть по среднему баллу ученика (округление)">${ic("award", 14)} Выставить четвертные</button>
         <div class="legend">
           <span><i style="background:var(--mark-great-bg)"></i>9–10</span>
           <span><i style="background:var(--mark-good-bg)"></i>7–8</span>
@@ -4782,7 +4848,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       ${state.journalGroupNote ? `<div class="pill warn" style="margin:0 0 10px;display:inline-flex">${esc(state.journalGroupNote)}</div>` : ""}
 
       ${lessons.length ? `
-      <div class="grid-wrap" id="grid-wrap" style="${gridStyle}">
+      <div class="grid-wrap" id="grid-wrap">
         <table class="jgrid${state.keyTarget ? " keyboard" : ""}">
           <thead>
             <tr>
@@ -4795,6 +4861,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
                   <div class="d">${fmtDay(l.start_ts)}</div>
                   <div class="w">${weekday(l.start_ts)} · ${esc(String(l.number || ""))}</div>
                 </th>`).join("")}
+              <th class="final-col${state.hotCol === FINAL_COL ? " col-hot" : ""}" title="Итоговая отметка за ${esc(quarterLabel(finalPeriod))}">
+                <div class="d">Итог</div>
+                <div class="w">${esc(finalLabel)}</div>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -4809,7 +4879,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
                 const gk = `${g.teacherId}|${g.teacherName}`;
                 if (gk !== lastGroupKey) {
                   lastGroupKey = gk;
-                  groupRow = `<tr class="jgroup-row"><td colspan="${4 + lessons.length}"><span>${esc(g.teacherName || "Без учителя")}</span><span class="muted">${groupCounts.get(gk) || 0} ${plural(groupCounts.get(gk) || 0, "ученик", "ученика", "учеников")}</span></td></tr>`;
+                  groupRow = `<tr class="jgroup-row"><td colspan="${5 + lessons.length}"><span>${esc(g.teacherName || "Без учителя")}</span><span class="muted">${groupCounts.get(gk) || 0} ${plural(groupCounts.get(gk) || 0, "ученик", "ученика", "учеников")}</span></td></tr>`;
                 }
               }
               const rowCursor = keyTarget && keyTarget.s === s.id;
@@ -4821,6 +4891,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
                 <td class="stat-cell">${cnt || ""}</td>
                 <td class="stat-cell avg">${avg || ""}</td>
                 ${lessons.map((l, ci) => renderMarkCell(l, s, ri, ci)).join("")}
+                ${renderFinalCell(s, finalPeriod)}
               </tr>`;
             }).join("")}
           </tbody>
@@ -4860,6 +4931,28 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     </td>`;
   }
 
+  function renderFinalCell(student, period) {
+    const key = `${student.id}:${period}`;
+    const m = finalEffective(student.id, period);
+    const staged = state.finalChanges.has(key);
+    const active = isActiveStudent(student);
+    const editable = active && canEditStudent(student);
+    const isReticle = !!(state.keyTarget && state.keyTarget.l === FINAL_COL && state.keyTarget.s === student.id);
+    const label = quarterLabel(period);
+    const title = !active
+      ? `Итоговая за ${label}`
+      : !editable
+        ? "Только просмотр — другая подгруппа"
+        : m?.mark
+          ? `Итоговая за ${label}: ${m.mark}`
+          : `Поставить итоговую за ${label}`;
+    return `<td class="final-col${state.hotCol === FINAL_COL ? " col-hot" : ""}">
+      <button class="cell final-cell ${staged ? "staged" : ""} ${isReticle ? "reticle" : ""} ${editable ? "" : "readonly"}" data-act="final-cell" data-s="${esc(student.id)}" data-p="${esc(period)}" title="${esc(title)}" ${editable ? "" : 'aria-disabled="true"'}>
+        ${m?.mark ? `<span class="chip ${toneForMark(m.mark)}">${esc(m.mark)}</span>` : editable ? `<span class="plus">+</span>` : `<span class="muted">·</span>`}
+      </button>
+    </td>`;
+  }
+
   function renderBulkBar() {
     // The bottom bulk bar is only useful for a real multi-cell selection and
     // would otherwise cover the journal while the mark editor is open.
@@ -4883,8 +4976,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function renderSaveBar(kind) {
     const map = kind === "journal" ? state.changes : kind === "plan" ? state.lessonChanges : state.finalChanges;
-    if (!map.size) return "";
-    const label = kind === "plan" ? `в плане` : kind === "finals" ? `в итоговых` : `в отметках`;
+    const finalCount = kind === "journal" ? state.finalChanges.size : 0;
+    const count = map.size + finalCount;
+    if (!count) return "";
+    const hasMarks = kind === "journal" ? map.size > 0 : kind === "plan";
+    const hasFinals = kind === "finals" || (kind === "journal" && finalCount > 0);
+    const label = kind === "plan"
+      ? "в плане"
+      : hasMarks && hasFinals
+        ? "в отметках и итоговых"
+        : hasFinals
+          ? "в итоговых"
+          : "в отметках";
     const draft =
       state.draftInfo?.key === assignmentDraftKey(state.active)
         ? `<span class="draft-pill" title="${esc(
@@ -4895,7 +4998,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         : "";
     return `
       <div class="savebar">
-        <span class="cnt">${map.size} ${plural(map.size, "изменение", "изменения", "изменений")} ${label}</span>
+        <span class="cnt">${count} ${plural(count, "изменение", "изменения", "изменений")} ${label}</span>
         ${draft}
         <span class="grow"></span>
         ${state.saving || state.saveChecking ? `<span class="hint">${state.saveChecking ? "Проверяем…" : "Сохраняем…"}</span><div class="progress" style="width:120px"><i style="width:60%"></i></div>` : ""}
@@ -5032,7 +5135,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           ${NUMERIC.map((n) => `<button class="mk" data-act="final-pick" data-mark="${n}">${n}</button>`).join("")}
         </div>
         <div class="mark-grid sym">
-          ${["зач.", "незач.", "н"].map((s) => `<button class="mk sym" data-act="final-pick" data-mark="${s}">${s}</button>`).join("")}
+          ${["зач.", "незач.", "освоб.", "осв.", "не осв.", "н/а"].map((s) => `<button class="mk sym" data-act="final-pick" data-mark="${s}">${s}</button>`).join("")}
         </div>
         <div class="foot">
           ${cur?.mark ? `<button class="btn danger sm" data-act="final-clear">${ic("trash", 14)}</button>` : ""}
@@ -5428,48 +5531,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function periodLabel(id) {
-    return PERIODS.find((p) => p.id === id)?.label || id;
-  }
-
-  function renderFinalsView() {
-    const a = state.active;
-    if (!a) return renderNoAssignments();
-    if (state.loading) return renderSkeleton();
-    const cols = PERIODS;
-    return `
-      <div class="page-head">
-        <div class="grow">
-          <h2>Итоговые · ${esc(a.classLabel)}</h2>
-          <p>${esc(a.subjectName)} · ${esc(state.year?.label || "")}</p>
-        </div>
-        <div class="head-actions">
-          <button class="btn" data-act="refresh">${ic("refresh", 15)}</button>
-        </div>
-      </div>
-      <div class="tbl-wrap" ${state.finalChanges.size ? 'style="max-height:calc(100vh - 380px)"' : ""}>
-        <table class="tbl">
-          <thead><tr><th>Ученик</th>${cols.map((p) => `<th style="text-align:center">${esc(p.label)}</th>`).join("")}</tr></thead>
-          <tbody>
-            ${state.students.map((s, i) => `<tr>
-              <td><div class="stud-cell"><span class="idx">${i + 1}</span><span class="nm">${esc(shortName(s))}</span></div></td>
-              ${cols.map((p) => {
-                const m = finalEffective(s.id, p.id);
-                const staged = state.finalChanges.has(`${s.id}:${p.id}`);
-                if (!isActiveStudent(s)) {
-                  return `<td style="text-align:center;opacity:.45">${m?.mark ? `<span class="chip ${toneForMark(m.mark)}">${esc(m.mark)}</span>` : "—"}</td>`;
-                }
-                return `<td style="text-align:center">
-                  <button class="cell ${staged ? "staged" : ""}" data-act="final-cell" data-s="${s.id}" data-p="${p.id}" style="height:36px" title="${esc(periodLabel(p.id))}">
-                    ${m?.mark ? `<span class="chip ${toneForMark(m.mark)}">${esc(m.mark)}</span>` : `<span class="plus" style="opacity:.45">+</span>`}
-                  </button>
-                </td>`;
-              }).join("")}
-            </tr>`).join("")}
-          </tbody>
-        </table>
-      </div>
-      ${renderSaveBar("finals")}
-    `;
+    return state.quarters.find((q) => q.id === id)?.label || PERIODS.find((p) => p.id === id)?.label || id;
   }
 
   /* ------------------------------------------------------------------ */
@@ -6628,6 +6690,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12px">
             <span><span class="kbd">Alt</span> + <span class="kbd">E</span> — открыть/закрыть</span>
             <span><span class="kbd">1</span>…<span class="kbd">10</span> — поставить отметку в активную ячейку</span>
+            <span><span class="kbd">3</span> <span class="kbd">/</span> <span class="kbd">4</span> — дробная отметка 3/4</span>
             <span><span class="kbd">Н</span> — пропуск</span>
             <span><span class="kbd">Enter</span> — редактор ячейки</span>
             <span><span class="kbd">Ctrl</span> + <span class="kbd">S</span> — сохранить</span>
@@ -6761,6 +6824,52 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* События                                                            */
   /* ------------------------------------------------------------------ */
 
+  function gridPointerCell(e) {
+    return e.target.closest?.('.cell[data-act="cell"], .cell[data-act="final-cell"]') || e.target.closest?.("td")?.querySelector?.('.cell[data-act="cell"], .cell[data-act="final-cell"]');
+  }
+
+  function gridPointerTarget(cell) {
+    if (!cell) return null;
+    if (cell.dataset.act === "final-cell") {
+      return { l: FINAL_COL, s: cell.dataset.s, p: cell.dataset.p || state.quarter };
+    }
+    return { l: cell.dataset.l, s: cell.dataset.s, c: Number(cell.dataset.c) };
+  }
+
+  function gridTargetKey(target) {
+    if (!target) return null;
+    return target.l === FINAL_COL ? `${FINAL_COL}:${target.s}:${target.p}` : `${target.l}:${target.s}`;
+  }
+
+  function gridTargetHotCol(target) {
+    if (!target) return null;
+    return target.l === FINAL_COL ? FINAL_COL : target.c;
+  }
+
+  function scrollGridCellIntoView(el) {
+    if (!el) return;
+    const wrap = shadow?.getElementById("grid-wrap");
+    if (!wrap) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    const cellRect = el.getBoundingClientRect();
+    const head = shadow.querySelector(".jgrid thead th");
+    const stickyLeft = shadow.querySelector(".jgrid th.col-student");
+    const app = shadow.querySelector(".app");
+    const zoom = parseFloat(app ? getComputedStyle(app).zoom : "1") || 1;
+    const visibleTop = Math.max(wrapRect.top + wrap.clientTop * zoom, head ? head.getBoundingClientRect().bottom : wrapRect.top);
+    const visibleLeft = Math.max(wrapRect.left + wrap.clientLeft * zoom, stickyLeft ? stickyLeft.getBoundingClientRect().right : wrapRect.left);
+    const visibleRight = wrapRect.left + (wrap.clientLeft + wrap.clientWidth) * zoom;
+    const visibleBottom = wrapRect.top + (wrap.clientTop + wrap.clientHeight) * zoom;
+    let dx = 0;
+    let dy = 0;
+    if (cellRect.top < visibleTop) dy = cellRect.top - visibleTop;
+    else if (cellRect.bottom > visibleBottom) dy = cellRect.bottom - visibleBottom;
+    if (cellRect.left < visibleLeft) dx = cellRect.left - visibleLeft;
+    else if (cellRect.right > visibleRight) dx = cellRect.right - visibleRight;
+    if (dy) wrap.scrollTop += dy / zoom;
+    if (dx) wrap.scrollLeft += dx / zoom;
+  }
+
   function hookEvents() {
     shadow.addEventListener("click", onShellClick);
     shadow.addEventListener("change", onShellChange);
@@ -6806,17 +6915,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (state.popover && Date.now() - (state.popoverOpenedAt || 0) > 400) closePopover();
     }, true);
     shadow.addEventListener("pointerover", (e) => {
-      const cell = e.target.closest?.('.cell[data-act="cell"]') || e.target.closest?.("td")?.querySelector?.('.cell[data-act="cell"]');
-      const key = cell ? `${cell.dataset.l}:${cell.dataset.s}` : null;
+      const cell = gridPointerCell(e);
+      const target = gridPointerTarget(cell);
+      const key = gridTargetKey(target);
       if (key === state.hoverKey) return;
       state.hoverKey = key;
-      state.hover = cell ? { l: cell.dataset.l, s: cell.dataset.s } : null;
-      setHotColumn(cell ? Number(cell.dataset.c) : null);
+      state.hover = target;
+      setHotColumn(gridTargetHotCol(target));
       syncJournalStatus();
     });
     // Re-rendering the table can fire pointerover under a stationary cursor.
     // Only real pointer movement should return priority to the mouse cell.
     shadow.addEventListener("pointermove", (e) => {
+      state.fracPending = null;
       // Real mouse movement takes the reticle back from keyboard navigation.
       let modeChanged = false;
       if (state.keyTarget) {
@@ -6830,15 +6941,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         modeChanged = true;
       }
       const previousKey = state.hoverKey;
-      const cell = e.target.closest?.('.cell[data-act="cell"]') || e.target.closest?.("td")?.querySelector?.('.cell[data-act="cell"]');
-      const key = cell ? `${cell.dataset.l}:${cell.dataset.s}` : null;
+      const cell = gridPointerCell(e);
+      const target = gridPointerTarget(cell);
+      const key = gridTargetKey(target);
       let changed = false;
       if (key !== previousKey) {
         state.hoverKey = key;
-        state.hover = cell ? { l: cell.dataset.l, s: cell.dataset.s } : null;
+        state.hover = target;
         changed = true;
       }
-      const col = cell ? Number(cell.dataset.c) : null;
+      const col = gridTargetHotCol(target);
       if (state.hotCol !== col) {
         setHotColumn(col);
         changed = true;
@@ -6846,7 +6958,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (changed || modeChanged) syncJournalStatus();
     });
     shadow.addEventListener("pointerout", (e) => {
-      if (e.relatedTarget?.closest?.('.cell[data-act="cell"]')) return;
+      if (e.relatedTarget?.closest?.('.cell[data-act="cell"], .cell[data-act="final-cell"]')) return;
       state.hover = null;
       state.hoverKey = null;
       setHotColumn(null);
@@ -6869,6 +6981,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function onShellClick(e) {
+    state.fracPending = null;
     const el = e.target.closest("[data-act]");
     if (!el) {
       if (state.popover && !e.target.closest(".pop")) closePopover();
@@ -7198,6 +7311,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         break;
       case "discard-journal":
         state.changes.clear();
+        state.finalChanges.clear();
         clearHistory();
         syncDraftAfterClear();
         renderMain();
@@ -7238,14 +7352,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       case "final-clear":
         clearFinal();
         break;
-      case "save-finals":
-        saveFinalChanges();
-        break;
-      case "discard-finals":
-        state.finalChanges.clear();
-        clearHistory();
-        syncDraftAfterClear();
-        renderMain();
+      case "auto-finals":
+        autoQuarterFinals();
         break;
       case "autologin-toggle":
         void toggleAutologin();
@@ -7500,6 +7608,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function onCellClick(el, e) {
+    state.fracPending = null;
     const lesson = state.lessons.find((l) => l.uuid === el.dataset.l);
     const student = state.students.find((s) => s.id === el.dataset.s);
     if (!lesson || !student || !isActiveStudent(student)) return;
@@ -7571,7 +7680,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* ------------------------------------------------------------------ */
 
   function stageMark(lesson, student, mark, extra = {}) {
-    if (!isActiveStudent(student) || !canEditStudent(student)) return;
+    if (!isActiveStudent(student) || !canEditStudent(student)) return false;
     const key = `${lesson.uuid}:${student.id}`;
     const existing = lesson.student_marks?.[student.id] || null;
     const type = extra.type !== undefined ? extra.type : existing?.type || null;
@@ -7580,14 +7689,19 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const nextType = nextMark && SYMBOL_KINDS[nextMark] ? null : type || null;
     const nextComment = comment || "";
     const hasPayload = !!nextMark || !!nextType || !!nextComment;
+    const prev = state.changes.get(key);
     if (!hasPayload) {
+      let changed = false;
       if (existing) {
-        state.changes.set(key, { lesson, student, mark: null, kind: null, type: null, comment: "", existing, delete: true });
+        if (!prev?.delete) {
+          state.changes.set(key, { lesson, student, mark: null, kind: null, type: null, comment: "", existing, delete: true });
+          changed = true;
+        }
       } else {
-        state.changes.delete(key);
+        changed = state.changes.delete(key);
       }
-      scheduleDraftSave();
-      return;
+      if (changed) scheduleDraftSave();
+      return changed;
     }
     // Opening a cell and confirming it without edits must not create a draft:
     // otherwise the save bar appears for unchanged marks.
@@ -7596,22 +7710,34 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       const prevType = prevMark && SYMBOL_KINDS[prevMark] ? null : existing.type || null;
       const prevComment = existing.comment || "";
       if (prevMark === nextMark && prevType === nextType && prevComment === nextComment) {
-        state.changes.delete(key);
-        scheduleDraftSave();
-        return;
+        const changed = state.changes.delete(key);
+        if (changed) scheduleDraftSave();
+        return changed;
       }
+    }
+    const nextKind = nextMark ? kindForMark(nextMark) : null;
+    if (
+      prev &&
+      !prev.delete &&
+      (prev.mark ?? null) === (nextMark || null) &&
+      (prev.kind ?? null) === nextKind &&
+      (prev.type ?? null) === nextType &&
+      (prev.comment || "") === nextComment
+    ) {
+      return false;
     }
     state.changes.set(key, {
       lesson,
       student,
       mark: nextMark || null,
-      kind: nextMark ? kindForMark(nextMark) : null,
+      kind: nextKind,
       type: nextType,
       comment: nextComment,
       existing,
       delete: false,
     });
     scheduleDraftSave();
+    return true;
   }
 
   function stageFromPopover(mark) {
@@ -7820,7 +7946,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </table>`;
   }
 
-  function saveDiffHtml(kind, entries) {
+  function saveDiffHtml(kind, entries, extraEntries = []) {
     const sections = [];
     if (kind === "journal") {
       const markRows = (entries || []).map(([, ch]) => `<tr>
@@ -7849,8 +7975,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       }
     }
 
-    if (kind === "finals") {
-      const finalRows = (entries || []).map(([, ch]) => {
+    const finalEntries = kind === "finals" ? entries : extraEntries;
+    if ((kind === "finals" || kind === "journal") && Array.isArray(finalEntries) && finalEntries.length) {
+      const finalRows = finalEntries.map(([, ch]) => {
         const student = state.students.find((s) => s.id === ch.studentId);
         return `<tr>
           <td class="what">${esc(student ? fullName(student) : "Ученик")}<span class="sub-line">${esc(periodLabel(ch.period))}</span></td>
@@ -7865,11 +7992,20 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return content ? `<div class="save-diff">${content}</div>` : "";
   }
 
-  async function showSavePreview(kind, entries) {
-    const body = saveDiffHtml(kind, entries);
+  async function showSavePreview(kind, entries, extraEntries = []) {
+    const body = saveDiffHtml(kind, entries, extraEntries);
     if (!body) return true;
-    const label = kind === "plan" ? "план" : kind === "finals" ? "итоговые" : "отметки";
-    const count = kind === "journal" ? entries.length : kind === "plan" ? entries.length : entries.length;
+    const extraCount = kind === "journal" && Array.isArray(extraEntries) ? extraEntries.length : 0;
+    const count = (entries ? entries.length : 0) + extraCount;
+    const label = kind === "plan"
+      ? "план"
+      : kind === "finals"
+        ? "итоговые"
+        : (entries?.length && extraCount)
+          ? "отметки и итоговые"
+          : extraCount
+            ? "итоговые"
+            : "отметки";
     return confirmDialog({
       title: "Проверить перед сохранением",
       sub: `${count} ${plural(count, "изменение", "изменения", "изменений")} · ${label} · ${state.active?.classLabel || ""} · ${state.active?.subjectName || ""}. Ниже — что именно уйдёт на сервер.`,
@@ -7942,7 +8078,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     return conflicts;
   }
 
-  async function preflightFinalChanges(entries, periods) {
+  async function preflightFinalChanges(entries) {
     const a = state.active;
     const fresh = await api(
       `/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/final_marks`
@@ -8086,13 +8222,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   async function saveJournalChanges() {
-    if (state.saving || state.saveChecking || !state.changes.size) return;
+    if (state.saving || state.saveChecking || (!state.changes.size && !state.finalChanges.size)) return;
     const entries = [...state.changes.entries()];
+    const finalEntries = [...state.finalChanges.entries()];
     state.saveChecking = true;
     renderMain();
     let conflicts = [];
     try {
-      conflicts = await preflightMarkChanges(entries);
+      const [markConflicts, finalConflicts] = await Promise.all([
+        entries.length ? preflightMarkChanges(entries) : [],
+        finalEntries.length ? preflightFinalChanges(finalEntries) : [],
+      ]);
+      conflicts = [...markConflicts, ...finalConflicts];
     } catch (err) {
       state.saveChecking = false;
       renderMain();
@@ -8106,7 +8247,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       return;
     }
     if (state.settings.confirmSave) {
-      const ok = await showSavePreview("journal", entries);
+      const ok = await showSavePreview("journal", entries, finalEntries);
       if (!ok) return;
     }
     state.saving = true;
@@ -8115,6 +8256,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     let done = 0;
     let failed = 0;
     let lastErr = null;
+    const failMessage = (err) =>
+      isLikelyConflict(err)
+        ? new Error("Данные изменились в другом месте. Нажмите «Обновить» и проверьте черновик.")
+        : err;
     for (const [key, ch] of entries) {
       try {
         const info = await applyMarkChange(ch);
@@ -8123,9 +8268,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         done++;
       } catch (err) {
         failed++;
-        lastErr = isLikelyConflict(err)
-          ? new Error("Данные изменились в другом месте. Нажмите «Обновить» и проверьте черновик.")
-          : err;
+        lastErr = failMessage(err);
         await audit({ method: "POST", path: `/marks/${ch.lesson.uuid}`, body: { mark: ch.mark }, error: err.message });
         if (err?.name === "AuthError") {
           state.authError = true;
@@ -8133,8 +8276,32 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         }
       }
     }
+    if (!state.authError) {
+      for (const [key, ch] of finalEntries) {
+        try {
+          const info = await applyFinalChange(ch);
+          await audit({ ...info, ok: true });
+          state.finalChanges.delete(key);
+          done++;
+        } catch (err) {
+          failed++;
+          lastErr = failMessage(err);
+          await audit({
+            method: "POST",
+            path: `/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks/${ch.studentId}`,
+            body: { type: ch.period, mark: ch.mark },
+            error: err.message,
+          });
+          if (err?.name === "AuthError") {
+            state.authError = true;
+            break;
+          }
+        }
+      }
+    }
     state.saving = false;
     state.sel.clear();
+    state.fracPending = null;
     clearHistory();
     if (!state.authError) syncDraftAfterClear();
     await reloadJournal();
@@ -8408,25 +8575,60 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* ------------------------------------------------------------------ */
 
   function openFinalPopover(el) {
+    state.fracPending = null;
     const studentId = el.dataset.s;
     const period = el.dataset.p;
+    const student = state.students.find((s) => s.id === studentId);
+    if (!student || !isActiveStudent(student)) return;
+    if (!canEditStudent(student)) {
+      toast("Это другая подгруппа — доступно только для просмотра");
+      return;
+    }
     const r = el.getBoundingClientRect();
+    state.keyTarget = null;
+    state.sel.clear();
+    state.anchor = null;
+    state.focus = { l: FINAL_COL, s: studentId, p: period };
+    setHotColumn(FINAL_COL);
     state.popoverOpenedAt = Date.now();
     state.popover = { type: "final", studentId, period, ...popoverAnchor(r) };
+    renderMain();
     renderPopover();
   }
 
   function stageFinal(studentId, period, mark) {
     const key = `${studentId}:${period}`;
     const existing = finalExisting(studentId, period);
-    if (!mark) {
-      if (existing) state.finalChanges.set(key, { studentId, period, mark: null, kind: null, existing, delete: true });
-      else state.finalChanges.delete(key);
-      scheduleDraftSave();
-      return;
+    const prev = state.finalChanges.get(key);
+    const nextMark = mark ? String(mark) : "";
+    if (!nextMark) {
+      let changed = false;
+      if (existing) {
+        if (!prev?.delete) {
+          state.finalChanges.set(key, { studentId, period, mark: null, kind: null, existing, delete: true });
+          changed = true;
+        }
+      } else {
+        changed = state.finalChanges.delete(key);
+      }
+      if (changed) scheduleDraftSave();
+      return changed;
     }
-    state.finalChanges.set(key, { studentId, period, mark, kind: kindForMark(mark), existing, delete: false });
+    const existingMark = existing?.mark == null ? "" : String(existing.mark);
+    // Choosing the same final mark that is already on the server must not
+    // create a draft or bump the changes counter.
+    if (existing && existingMark === nextMark) {
+      const changed = state.finalChanges.delete(key);
+      if (changed) scheduleDraftSave();
+      return changed;
+    }
+    const nextKind = kindForMark(nextMark);
+    if (prev && !prev.delete && prev.mark === nextMark && (prev.kind || null) === (nextKind || null)) {
+      return false;
+    }
+    state.finalChanges.set(key, { studentId, period, mark: nextMark, kind: nextKind, existing, delete: false });
     scheduleDraftSave();
+    return true;
   }
 
   function pickFinal(mark) {
@@ -8445,85 +8647,96 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     renderMain();
   }
 
-  async function saveFinalChanges() {
-    if (state.saving || state.saveChecking || !state.finalChanges.size) return;
-    const entries = [...state.finalChanges.entries()];
-    const periods = [...new Set(entries.map(([key]) => key.split(":")[1]))];
-    state.saveChecking = true;
-    renderMain();
-    let conflicts = [];
-    try {
-      conflicts = await preflightFinalChanges(entries, periods);
-    } catch (err) {
-      state.saveChecking = false;
-      renderMain();
-      saveCheckFailed(err);
+  function autoQuarterFinals() {
+    const period = state.quarter;
+    const lessons = state.lessons || [];
+    if (!period || !lessons.length) {
+      toast("В этой четверти нет уроков для расчёта", "err");
       return;
     }
-    state.saveChecking = false;
-    renderMain();
-    if (conflicts.length) {
-      await resolveSaveConflicts(conflicts);
+    const updates = [];
+    let skipped = 0;
+    for (const student of state.students || []) {
+      if (!isActiveStudent(student) || !canEditStudent(student)) continue;
+      const marks = lessons.map((l) => effectiveMark(l, student)).filter(Boolean);
+      const average = avgOf(marks);
+      if (!average) {
+        skipped++;
+        continue;
+      }
+      const rounded = Math.round(Number(average));
+      if (!Number.isFinite(rounded)) {
+        skipped++;
+        continue;
+      }
+      updates.push({ student, mark: String(Math.max(1, Math.min(10, rounded))) });
+    }
+    if (!updates.length) {
+      toast("Нет числовых отметок для расчёта четвертных", "err");
       return;
     }
-    if (state.settings.confirmSave) {
-      const ok = await showSavePreview("finals", entries);
-      if (!ok) return;
-    }
-    state.saving = true;
-    renderMain();
-    let done = 0;
-    let failed = 0;
-    let lastErr = null;
-    for (const period of periods) {
-      try {
-        const items = state.students.filter(isActiveStudent).map((s) => {
-          const ex = finalExisting(s.id, period);
-          const ch = state.finalChanges.get(`${s.id}:${period}`);
-          const mark = ch ? (ch.delete ? null : ch.mark) : ex?.mark || null;
-          const kind = ch ? (ch.delete ? null : ch.kind) : ex?.kind || null;
-          return { uuid: ex?.uuid || "", student: s.id, kind: mark ? kind || kindForMark(mark) : null, mark: mark || null, author: "" };
-        });
-        await api(`/education/journal/schools/${state.school.id}/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, {
-          method: "POST",
-          body: { type: period, final_mark_input_without_types: items, group_id: state.active.groupId },
-        });
-        await audit({ method: "POST", path: `/classes/${state.active.classId}/subjects/${state.active.subjectId}/final_marks`, body: { type: period }, ok: true });
-        for (const key of [...state.finalChanges.keys()]) {
-          if (key.endsWith(`:${period}`)) state.finalChanges.delete(key);
-        }
-        done++;
-      } catch (err) {
-        failed++;
-        lastErr = isLikelyConflict(err)
-          ? new Error("Данные изменились в другом месте. Нажмите «Обновить» и проверьте черновик.")
-          : err;
-        if (err?.name === "AuthError") {
-          state.authError = true;
-          break;
-        }
+    let changed = 0;
+    withHistory("четвертные по среднему баллу", () => {
+      for (const item of updates) {
+        if (stageFinal(item.student.id, period, item.mark)) changed++;
       }
+    });
+    if (!changed) {
+      toast("Четвертные уже соответствуют среднему баллу");
+      return;
     }
-    state.saving = false;
-    clearHistory();
-    if (!state.authError) syncDraftAfterClear();
-    await reloadJournal();
     renderMain();
-    if (failed) {
-      if (state.authError) {
-        renderTopbar();
-        renderSidebar();
-        renderMain();
-      }
-      toast(
-        state.authError
-          ? `Сессия истекла. Сохранено: ${done}, не отправлено: ${failed}. Войдите заново и проверьте черновик.`
-          : `Сохранено: ${done}, ошибок: ${failed}. ${lastErr?.message || ""}`,
-        "err"
-      );
-    } else {
-      toast(`Итоговые сохранены на сервере: ${done}`, "ok");
+    toast(`Выставлено четвертных по среднему: ${changed}${skipped ? ` · без отметок: ${skipped}` : ""}`, "ok");
+  }
+
+  function finalRequestBody(ch, existing) {
+    const a = state.active;
+    const mark = ch.delete ? null : ch.mark || null;
+    return {
+      uuid: existing?.uuid || "",
+      student: ch.studentId,
+      kind: mark ? ch.kind || kindForMark(mark) : null,
+      mark,
+      type: ch.period,
+      author: "",
+      class_id: a.classId,
+      subject_id: a.subjectId,
+      school_id: state.school.id,
+    };
+  }
+
+  async function finalMarkVersion(ch) {
+    if (ch.existing?.dt_update != null) return ch.existing.dt_update;
+    const a = state.active;
+    const fresh = await api(
+      `/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/final_marks`
+    );
+    const list = Array.isArray(fresh?.[ch.studentId]) ? fresh[ch.studentId] : [];
+    const mark = list.find((m) => m.type === ch.period) || null;
+    if (mark?.dt_update == null) {
+      throw new Error("Не удалось получить актуальную версию итоговой. Обновите журнал и повторите.");
     }
+    return mark.dt_update;
+  }
+
+  async function applyFinalChange(ch) {
+    const a = state.active;
+    const base = `/education/journal/schools/${state.school.id}/classes/${a.classId}/subjects/${a.subjectId}/final_marks`;
+    const existing = ch.existing || null;
+    const body = finalRequestBody(ch, existing);
+    if (existing?.uuid) {
+      const version = await finalMarkVersion(ch);
+      const path = `${base}/${encodeURIComponent(existing.uuid)}/dt_update/${encodeURIComponent(String(version))}`;
+      if (ch.delete) {
+        await api(path, { method: "DELETE" });
+        return { method: "DELETE", path, status: 200 };
+      }
+      await api(path, { method: "PUT", body });
+      return { method: "PUT", path, body, status: 200 };
+    }
+    if (ch.delete) return { method: "DELETE", path: base, status: "skip" };
+    await api(base, { method: "POST", body });
+    return { method: "POST", path: base, body, status: 200 };
   }
 
   /* ------------------------------------------------------------------ */
@@ -8581,11 +8794,25 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   /* Горячие клавиши в журнале                                          */
   /* ------------------------------------------------------------------ */
 
-  function markFromKey(key) {
+  function markFromKey(e) {
+    const key = e.key || "";
     if (/^[1-9]$/.test(key)) return key;
     if (key === "0") return "10";
-    if (key === "н" || key === "Н" || key === "n" || key === "N") return "н";
+    // «Н» (пропуск) не зависит от раскладки: в русской это клавиша «н»,
+    // в английской — Y (физическая клавиша «н» на ЙЦУКЕН), а также N.
+    if (
+      e.code === "KeyY" ||
+      e.code === "KeyN" ||
+      key === "н" || key === "Н" ||
+      key === "y" || key === "Y" ||
+      key === "n" || key === "N"
+    ) return "н";
     return "";
+  }
+
+  function isFractionSlashKey(e) {
+    const key = e.key || "";
+    return key === "/" || e.code === "Slash" || e.code === "NumpadDivide";
   }
 
   function onGridKey(e) {
@@ -8593,17 +8820,24 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isTypingTarget(e)) return;
     const pop = state.popover;
-    const mark = markFromKey(e.key);
+    const mark = markFromKey(e);
     const isDeleteKey = e.key === "Backspace" || e.key === "Delete";
+    const isSlashKey = isFractionSlashKey(e);
 
     /* Итоговые отметки: цифры и «н» работают при открытом меню */
     if (pop?.type === "final") {
+      if (isSlashKey) {
+        state.fracPending = null;
+        e.preventDefault();
+        return;
+      }
       if (!mark && !isDeleteKey) return;
       e.preventDefault();
+      state.fracPending = null;
       const next = isDeleteKey ? "" : mark;
-      withHistory(finalHistoryLabel(pop.studentId, next), () => stageFinal(pop.studentId, pop.period, next));
+      const changed = withHistory(finalHistoryLabel(pop.studentId, next), () => stageFinal(pop.studentId, pop.period, next));
       closePopover();
-      renderMain();
+      if (changed) renderMain();
       return;
     }
 
@@ -8641,49 +8875,157 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
     let r = -1;
     let c = -1;
+    let finalTarget = null;
+    const resolveTarget = (target) => {
+      if (!target) return false;
+      const row = students.findIndex((s) => s.id === target.s);
+      if (row < 0) return false;
+      if (target.l === FINAL_COL) {
+        r = row;
+        c = -1;
+        finalTarget = target;
+        return true;
+      }
+      const col = lessons.findIndex((l) => l.uuid === target.l);
+      if (col < 0) return false;
+      r = row;
+      c = col;
+      finalTarget = null;
+      return true;
+    };
     if (pop?.type === "mark") {
       r = students.findIndex((s) => s.id === pop.studentId);
       c = lessons.findIndex((l) => l.uuid === pop.lessonId);
     } else {
       // Keyboard arrow navigation has priority over a stationary mouse cursor.
       const target = state.keyTarget || state.hover || state.focus;
-      r = students.findIndex((s) => s.id === target?.s);
-      c = lessons.findIndex((l) => l.uuid === target?.l);
-      if ((r < 0 || c < 0) && state.focus && state.focus !== target) {
-        r = students.findIndex((s) => s.id === state.focus.s);
-        c = lessons.findIndex((l) => l.uuid === state.focus.l);
+      if (!resolveTarget(target) && state.focus && state.focus !== target) {
+        resolveTarget(state.focus);
       }
     }
-    if (r < 0 || c < 0) return;
+    if (r < 0 || (!finalTarget && c < 0)) return;
+
+    if (finalTarget) {
+      const student = students[r];
+      if (!student || !isActiveStudent(student)) return;
+      const editable = canEditStudent(student);
+      const period = finalTarget.p || state.quarter;
+      state.focus = { l: FINAL_COL, s: student.id, p: period };
+
+      if (isSlashKey) {
+        state.fracPending = null;
+        e.preventDefault();
+        return;
+      }
+
+      if (mark || isDeleteKey) {
+        if (!editable || e.repeat) return;
+        e.preventDefault();
+        state.fracPending = null;
+        const changed = withHistory(finalHistoryLabel(student.id, nextMark), () => stageFinal(student.id, period, nextMark));
+        if (changed) renderMain();
+        return;
+      }
+
+      if (e.key === "Enter") {
+        e.preventDefault();
+        state.fracPending = null;
+        if (!editable) {
+          toast("Это другая подгруппа — доступно только для просмотра");
+          return;
+        }
+        const el = shadow.querySelector(`.final-cell[data-s="${student.id}"]`);
+        if (el) openFinalPopover(el);
+        return;
+      }
+
+      const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+      if (!moves[e.key]) return;
+      e.preventDefault();
+      state.fracPending = null;
+      if (pop) closePopover();
+      const [dr, dc] = moves[e.key];
+      const nr = Math.max(0, Math.min(students.length - 1, r + dr));
+      const nextStudent = students[nr];
+      if (dc < 0 && lessons.length) {
+        const nc = lessons.length - 1;
+        const nextFocus = { l: lessons[nc].uuid, s: nextStudent.id };
+        state.focus = nextFocus;
+        state.keyTarget = nextFocus;
+        state.hover = null;
+        state.hoverKey = null;
+        state.hotCol = nc;
+        state.sel = canEditStudent(nextStudent) ? new Set([`${lessons[nc].uuid}:${nextStudent.id}`]) : new Set();
+        renderMain();
+        scrollGridCellIntoView(shadow.querySelector(`.cell[data-l="${lessons[nc].uuid}"][data-s="${nextStudent.id}"]`));
+        return;
+      }
+      const nextFocus = { l: FINAL_COL, s: nextStudent.id, p: period };
+      state.focus = nextFocus;
+      state.keyTarget = nextFocus;
+      state.hover = null;
+      state.hoverKey = null;
+      state.hotCol = FINAL_COL;
+      state.sel = new Set();
+      renderMain();
+      scrollGridCellIntoView(shadow.querySelector(`.final-cell[data-s="${nextStudent.id}"]`));
+      return;
+    }
+
     const lesson = lessons[c];
     const student = students[r];
-    if (!isActiveStudent(student)) return;
+    if (!student || !isActiveStudent(student)) return;
     const editable = canEditStudent(student);
+    const cellKey = `${lesson.uuid}:${student.id}`;
     state.focus = { l: lesson.uuid, s: student.id };
+    const pending = state.fracPending;
+    const pendingHere = pending && pending.key === cellKey ? pending : null;
+
+    if (isSlashKey) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (editable && pendingHere && NUMERIC.includes(pendingHere.numerator) && !pendingHere.waiting) {
+        state.fracPending = { ...pendingHere, waiting: true };
+      } else if (!pendingHere || !pendingHere.waiting) {
+        state.fracPending = null;
+      }
+      return;
+    }
 
     /* Отметка из меню: применяем с выбранными типом и комментарием */
     if (mark || isDeleteKey) {
       if (!editable || e.repeat) return;
       e.preventDefault();
-      withHistory(markHistoryLabel(nextMark, student), () => {
+      const numeric = !!mark && NUMERIC.includes(mark);
+      const combine = numeric && !!(pendingHere && pendingHere.waiting && NUMERIC.includes(pendingHere.numerator));
+      const appliedMark = combine ? `${pendingHere.numerator}/${mark}` : nextMark;
+      const changed = withHistory(markHistoryLabel(appliedMark, student), () => {
         if (pop?.type === "mark") {
           const type = shadow.getElementById("pop-type")?.value || null;
           const comment = shadow.getElementById("pop-comment")?.value || "";
-          stageMark(lesson, student, nextMark, isDeleteKey ? { type: null, comment: "" } : { type, comment });
+          stageMark(lesson, student, appliedMark, isDeleteKey ? { type: null, comment: "" } : { type, comment });
         } else {
-          stageMark(lesson, student, nextMark, isDeleteKey ? { type: null, comment: "" } : {});
+          stageMark(lesson, student, appliedMark, isDeleteKey ? { type: null, comment: "" } : {});
         }
       });
+      if (combine || isDeleteKey || !numeric) {
+        state.fracPending = null;
+      } else {
+        state.fracPending = { key: cellKey, numerator: mark, waiting: false };
+      }
       if (pop?.type === "mark") {
         state.sel.clear();
         closePopover();
+        renderMain();
+      } else if (changed) {
+        renderMain();
       }
-      renderMain();
       return;
     }
 
     if (e.key === "Enter") {
       e.preventDefault();
+      state.fracPending = null;
       if (!editable) {
         toast("Это другая подгруппа — доступно только для просмотра");
         return;
@@ -8699,10 +9041,23 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
     if (moves[e.key]) {
       e.preventDefault();
+      state.fracPending = null;
       if (pop) closePopover();
       const [dr, dc] = moves[e.key];
       const nr = Math.max(0, Math.min(students.length - 1, r + dr));
-      const nc = Math.max(0, Math.min(lessons.length - 1, c + dc));
+      const nc = Math.max(0, Math.min(lessons.length, c + dc));
+      if (nc === lessons.length) {
+        const nextFocus = { l: FINAL_COL, s: students[nr].id, p: state.quarter };
+        state.focus = nextFocus;
+        state.keyTarget = nextFocus;
+        state.hover = null;
+        state.hoverKey = null;
+        state.hotCol = FINAL_COL;
+        state.sel = new Set();
+        renderMain();
+        scrollGridCellIntoView(shadow.querySelector(`.final-cell[data-s="${students[nr].id}"]`));
+        return;
+      }
       const nextFocus = { l: lessons[nc].uuid, s: students[nr].id };
       state.focus = nextFocus;
       state.keyTarget = nextFocus;
@@ -8712,7 +9067,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.sel = canEditStudent(students[nr]) ? new Set([`${lessons[nc].uuid}:${students[nr].id}`]) : new Set();
       renderMain();
       const el = shadow.querySelector(`.cell[data-l="${lessons[nc].uuid}"][data-s="${students[nr].id}"]`);
-      el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      scrollGridCellIntoView(el);
     }
   }
 

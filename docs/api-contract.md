@@ -255,19 +255,41 @@ PUT /education/journal/schools/{school}/classes/{class}/lessons/{lesson}/dt_upda
 ## Итоговые
 
 ```
+GET /education/journal/schools/{school}/classes/{class}/subjects/{subject}/final_marks
+```
+
+Ответ — объект `{ [studentId]: [marks] }`, где элемент содержит `uuid`,
+`student_id`, `type` (период), `kind`, `mark`, `author`, `dt_update`.
+
+Новая итоговая отметка:
+
+```
 POST /education/journal/schools/{school}/classes/{class}/subjects/{subject}/final_marks
 {
+  "uuid": "",
+  "student": "...",
+  "kind": "SINGLE",
+  "mark": "5",
   "type": "SECOND_QUARTER",
-  "final_mark_input_without_types": [
-    { "uuid": "...", "student": "...", "kind": "SINGLE", "mark": "5", "author": "" }
-  ],
-  "group_id": "..."
+  "author": "",
+  "class_id": "...",
+  "subject_id": "...",
+  "school_id": "..."
 }
 ```
 
-Форма ответа `GET final_marks` в коде нормализуется как объект
-`{ [studentId]: [marks] }`; фактическая форма **не проверена** для всех
-периодов и групп.
+Изменение и удаление существующей отметки — через её `uuid` и версию
+`dt_update`:
+
+```
+PUT /education/journal/schools/{school}/classes/{class}/subjects/{subject}/final_marks/{uuid}/dt_update/{version}
+DELETE /education/journal/schools/{school}/classes/{class}/subjects/{subject}/final_marks/{uuid}/dt_update/{version}
+```
+
+В теле `PUT` передаются те же поля, что и при `POST`, с `uuid` существующей
+отметки. Массовая операция сайта использует отдельный
+`PUT .../final_marks/batch` с `{ type, final_mark_input_without_types, group_id }`;
+расширение сохраняет каждую изменённую итоговую отдельным запросом.
 
 ## Даты
 
@@ -354,5 +376,5 @@ chrome.storage.local["esplus.localSubgroups.v1"][
 
 1. Нет подтверждённого частичного `PUT` урока без `marks`.
 2. Не подтверждён формат дат.
-3. Не подтверждена форма `final_marks` для всех периодов.
+3. Формат `final_marks` сверен с кодом сайта; для всех периодов и групп остаётся проверить на реальных данных.
 4. Состав подгруппы читается с сервера, но серверное сохранение не используется; правки локальные.
