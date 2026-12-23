@@ -35,7 +35,7 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.19.0";
+    return "1.19.1";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
@@ -2407,6 +2407,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
   }
 
   function setView(view) {
+    setNav(false);
     if (view !== "journal" && state.journalOnly) applyJournalOnly(false);
     state.view = view;
     if (view !== "student-perf") state.perf = null;
