@@ -21,10 +21,9 @@
   const AUDIT_KEY = "esplus.audit";
   const ROLES_KEY = "esplus.localRoles.v1";
   const SUBGROUPS_KEY = "esplus.localSubgroups.v1";
-  const UPDATE_KEY = "esplus.update.v1";
-  const UPDATE_REPO = "morkxdddd/e-schools-by-fix";
-  const UPDATE_INTERVAL = 24 * 60 * 60 * 1000;
-  const UPDATE_TIMEOUT = 8000;
+  // После публикации в Chrome Web Store замените ссылку на прямую страницу
+  // расширения: https://chromewebstore.google.com/detail/<slug>/<item-id>
+  const STORE_URL = "https://chromewebstore.google.com/search/Электронный%20журнал%2B";
   const DRAFT_PREFIX = "esplus.draft.v1.";
   const DRAFT_SCHEMA = 1;
   const DRAFT_TTL = 14 * 24 * 60 * 60 * 1000;
@@ -35,13 +34,13 @@
         return chrome.runtime.getManifest().version || "0.0.0";
       }
     } catch {}
-    return "1.19.1";
+    return "1.19.2";
   })();
   const ROLE_HASH_ITERATIONS = 600000;
   const LEGACY_ROLE_HASH_ITERATIONS = 120000;
   const DEFAULT_ROLE_PASSWORD = {
-    salt: "ad07be619d0d17fb0216b2f515f437c5",
-    hash: "cd9f1637835ca3658cd233acda99a7173041741607554a2ff21abed8edd26a58",
+    salt: "608b95b61137b65837ae1f97eeb61de3",
+    hash: "6bfe2ec203a1aa95b97de4344a070686f1e9cc4e0f7d2bff8318fbeb34dfe0d9",
     iterations: ROLE_HASH_ITERATIONS,
   };
 
@@ -528,11 +527,21 @@
     return bytesToHex(new Uint8Array(bits));
   }
 
+  function normalizeRoleClassIds(role) {
+    const raw = Array.isArray(role?.classIds)
+      ? role.classIds
+      : role?.classId
+        ? [role.classId]
+        : [];
+    return [...new Set(raw.filter((id) => typeof id === "string" && id.trim()))];
+  }
+
   function serverRoleDefaults() {
     const roles = new Set(Array.isArray(state.serverRoles) ? state.serverRoles : []);
     return {
       teacher: roles.has("TEACHER"),
       classTeacher: false,
+      classIds: [],
       classId: null,
       headTeacher: roles.has("HEAD_TEACHERS"),
     };
@@ -541,17 +550,22 @@
   function effectiveLocalRoles() {
     const saved = state.roleStore?.grants?.[state.me?.profile_id];
     if (!saved || typeof saved !== "object") return serverRoleDefaults();
+    const classIds = normalizeRoleClassIds(saved);
     return {
       teacher: !!saved.teacher,
       classTeacher: !!saved.classTeacher,
-      classId: saved.classId || null,
+      classIds,
+      classId: classIds[0] || null,
       headTeacher: !!saved.headTeacher,
     };
   }
 
-  function defaultClassTeacherClassId() {
-    const own = state.allClasses.find((c) => c.teacherId === state.me?.profile_id);
-    return own?.id || state.allClasses[0]?.id || null;
+  function defaultClassTeacherClassIds() {
+    const own = state.allClasses
+      .filter((c) => c.teacherId === state.me?.profile_id)
+      .map((c) => c.id);
+    if (own.length) return own;
+    return state.allClasses[0]?.id ? [state.allClasses[0].id] : [];
   }
 
   async function saveLocalRoles(patch) {
@@ -560,7 +574,22 @@
     if (!me?.profile_id) return;
     const store = await loadRoleStore();
     const next = { ...effectiveLocalRoles(), ...patch };
-    if (next.classTeacher && !next.classId) next.classId = defaultClassTeacherClassId();
+    if (
+      Object.prototype.hasOwnProperty.call(patch, "classId") &&
+      !Object.prototype.hasOwnProperty.call(patch, "classIds")
+    ) {
+      next.classIds = patch.classId ? [patch.classId] : [];
+    }
+    next.classIds = normalizeRoleClassIds(next);
+    if (
+      next.classTeacher &&
+      !next.classIds.length &&
+      !Object.prototype.hasOwnProperty.call(patch, "classIds") &&
+      !Object.prototype.hasOwnProperty.call(patch, "classId")
+    ) {
+      next.classIds = defaultClassTeacherClassIds();
+    }
+    next.classId = next.classIds[0] || null;
     store.grants = { ...(store.grants || {}), [me.profile_id]: next };
     await saveRoleStore(store);
     state.roles = next;
@@ -651,9 +680,6 @@
     authTokenFailed: null,
     view: "dashboard",
     settingsTab: "main",
-    update: null,
-    updateChecking: false,
-    updateError: null,
     settings: readSettings(),
     me: null,
     school: null,
@@ -666,7 +692,7 @@
     schoolTeachers: [],
     serverRoles: [],
     roleStore: null,
-    roles: { teacher: false, classTeacher: false, classId: null, headTeacher: false },
+    roles: { teacher: false, classTeacher: false, classIds: [], classId: null, headTeacher: false },
     rolesUnlocked: false,
     rolesError: null,
     adminClassId: null,
@@ -689,7 +715,7 @@
     journalGroupNote: "",
     headTeacher: false,
     classTeacher: false,
-    classTeacherClassId: null,
+    classTeacherClassIds: [],
     subjectClassId: null,
     studentsPage: 0,
     studentsSize: 10,
@@ -1018,29 +1044,6 @@ button { cursor: pointer; }
 .page-head .grow { flex: 1; }
 .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-/* Обновления */
-.update-banner {
-  display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
-  padding: 9px 12px; border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--line));
-  background: var(--primary-soft);
-}
-.update-banner .grow { flex: 1; min-width: 0; font-size: 12.5px; }
-.update-banner .grow span { color: var(--muted); }
-.update-banner .update-ic {
-  width: 30px; height: 30px; border-radius: 9px; flex: none;
-  display: grid; place-items: center; background: var(--surface); color: var(--primary-text);
-}
-.update-btn { position: relative; color: var(--primary); }
-.update-btn::after {
-  content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px;
-  border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--surface);
-}
-@media (max-width: 640px) {
-  .update-banner { flex-wrap: wrap; }
-  .update-banner .grow { flex-basis: calc(100% - 44px); }
-}
-
 /* Buttons */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
@@ -1145,7 +1148,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 .stud-cell { display: flex; align-items: center; gap: 8px; }
 .stud-cell .nm { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stud-cell .idx { color: var(--muted); font-size: 10px; width: 15px; text-align: right; flex: none; }
-.stat-cell { font-size: 11.5px; color: var(--muted); min-width: 44px; }
+.stat-cell { font-size: 11.5px; color: var(--muted); }
+.jgrid th.stat-col, .jgrid td.stat-cell {
+  width: 44px; min-width: 44px; max-width: 44px; box-sizing: border-box;
+}
 .stat-cell.avg { font-weight: 700; color: var(--text); }
 .cell {
   width: 100%; height: 44px; border: 0; background: transparent; display: grid; place-items: center; padding: 0;
@@ -1716,13 +1722,21 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 }
 .app.journal-only .journal-bottom .savebar { position: static !important; margin: 0; }
 .journal-exit {
-  display: none; position: fixed; right: 12px; top: 12px; z-index: 35;
-  align-items: center; gap: 6px; height: 34px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: 999px;
-  background: var(--surface); color: var(--text);
-  box-shadow: var(--shadow-lg); font-size: 12px; font-weight: 650;
+  display: none; position: fixed; right: 12px; bottom: 10px; z-index: 60;
+  align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 14px;
+  border: 0; border-radius: 0;
+  background: transparent; color: var(--text);
+  box-shadow: none; font-size: 12px; font-weight: 650;
+}
+.journal-exit::before {
+  content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 1px; height: 22px; background: var(--line);
 }
 .app.journal-only .journal-exit { display: inline-flex; }
+.app.journal-only .jstatus { padding-right: 104px; }
+.app.mobile .journal-exit { right: 10px; bottom: 9px; height: 32px; padding: 0 4px 0 12px; }
+.app.mobile .journal-exit::before { height: 20px; }
+.app.mobile.journal-only .jstatus { padding-right: 92px; }
 
 /* Android WebView drops sticky table cells while scrolling. Keep the student
    names in a fixed left pane and dates in a fixed top pane beside one 2D
@@ -2218,7 +2232,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <span class="pill ok" title="Изменения сохраняются в электронном журнале">${ic("zap", 12)} сохранение на сервер</span>
       ${state.mobile ? "" : `<button class="icon-btn" data-act="fullscreen" title="${state.fullscreen ? "Выйти из полноэкранного режима" : "Журнал на весь экран"}">${ic(state.fullscreen ? "collapse" : "expand", 17)}</button>`}
       <button class="icon-btn" data-act="theme" title="Сменить тему">${ic(state.settings.theme === "dark" ? "sun" : "moon", 17)}</button>
-      ${updateAvailable() ? `<button class="icon-btn update-btn" data-act="update" title="Доступна версия ${esc(state.update.latest)} — открыть настройки">${ic("download", 17)}</button>` : ""}
       <button class="icon-btn" data-act="settings" title="Настройки">${ic("settings", 17)}</button>
       ${me ? `<div class="user"><div class="avatar">${esc(initials)}</div><div class="meta"><b>${esc(me.full_name)}</b><span>${esc(me.position || "учитель")}</span></div></div>` : ""}
       <button class="icon-btn" data-act="close" title="Закрыть (Esc)">${ic("close", 18)}</button>
@@ -2236,7 +2249,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       <button class="nav-item ${state.view === "journal" ? "active" : ""}" data-act="view" data-view="journal">${ic("book", 16)} Журнал${draftCount ? `<span class="badge" title="Черновики: ${draftCount}">${draftCount}</span>` : ""}</button>
       <button class="nav-item ${state.view === "plan" ? "active" : ""}" data-act="view" data-view="plan">${ic("calendar", 16)} План уроков</button>
       ${state.headTeacher ? `<button class="nav-item ${state.view === "classes" || state.view === "subjects" ? "active" : ""}" data-act="view" data-view="classes">${ic("users", 16)} Все классы</button>` : ""}
-      ${state.classTeacher && state.classTeacherClassId ? `<button class="nav-item ${state.view === "my-class" ? "active" : ""}" data-act="my-class">${ic("book", 16)} Мой класс</button>` : ""}
+      ${state.classTeacher && state.classTeacherClassIds.length ? `<button class="nav-item ${state.view === "my-class" ? "active" : ""}" data-act="my-class">${ic("book", 16)} Мой класс</button>` : ""}
       ${state.headTeacher ? `<button class="nav-item ${state.view === "students" || state.view === "student-perf" ? "active" : ""}" data-act="view" data-view="students">${ic("users", 16)} Ученики</button>` : ""}
       ${state.headTeacher ? `<button class="nav-item ${state.view === "teachers" ? "active" : ""}" data-act="view" data-view="teachers">${ic("users", 16)} Работники</button>` : ""}
       <div class="nav-label">Мои классы</div>
@@ -2325,19 +2338,24 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.view === "journal" && !!state.active && !state.loading && !!(state.lessons && state.lessons.length)
     );
     const scroll = captureScroll(main);
-    main.innerHTML = renderUpdateBanner() + content;
+    main.innerHTML = content;
     restoreScroll(scroll);
   }
 
   function captureScroll(main) {
     const grid = shadow.getElementById("grid-wrap");
     const scrollGrid = shadow.getElementById("grid-scroll");
+    const gridScroller = scrollGrid || grid;
     const tbl = shadow.querySelector(".tbl-wrap");
+    const gridTop = gridScroller?.scrollTop || 0;
+    const gridMaxTop = gridScroller ? Math.max(0, gridScroller.scrollHeight - gridScroller.clientHeight) : 0;
     return {
       mainTop: main.scrollTop || 0,
       mainLeft: main.scrollLeft || 0,
-      gridTop: scrollGrid ? scrollGrid.scrollTop || 0 : grid?.scrollTop || 0,
-      gridLeft: scrollGrid ? scrollGrid.scrollLeft || 0 : grid?.scrollLeft || 0,
+      gridTop,
+      gridLeft: gridScroller?.scrollLeft || 0,
+      gridClientHeight: gridScroller?.clientHeight || 0,
+      gridAtBottom: !!gridScroller && gridTop >= gridMaxTop - 1,
       tblTop: tbl?.scrollTop || 0,
       tblLeft: tbl?.scrollLeft || 0,
     };
@@ -2351,12 +2369,18 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     }
     const grid = shadow.getElementById("grid-wrap");
     const scrollGrid = shadow.getElementById("grid-scroll");
-    if (scrollGrid) {
-      scrollGrid.scrollTop = scroll.gridTop;
-      scrollGrid.scrollLeft = scroll.gridLeft;
-    } else if (grid) {
-      grid.scrollTop = scroll.gridTop;
-      grid.scrollLeft = scroll.gridLeft;
+    const gridScroller = scrollGrid || grid;
+    if (gridScroller) {
+      // When the save bar appears, the grid gets shorter. Keep the last rows
+      // in view by scrolling down if the user was already at the bottom.
+      const keepBottom =
+        scroll.gridAtBottom &&
+        scroll.gridClientHeight &&
+        gridScroller.clientHeight !== scroll.gridClientHeight;
+      gridScroller.scrollTop = keepBottom
+        ? Math.max(0, gridScroller.scrollHeight - gridScroller.clientHeight)
+        : scroll.gridTop;
+      gridScroller.scrollLeft = scroll.gridLeft;
     }
     syncJournalSplitHeader();
     const tbl = shadow.querySelector(".tbl-wrap");
@@ -2471,7 +2495,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       state.roles = effectiveLocalRoles();
       state.headTeacher = !!state.roles.headTeacher;
       state.classTeacher = !!state.roles.classTeacher;
-      state.classTeacherClassId = state.classTeacher ? state.roles.classId : null;
+      state.classTeacherClassIds = state.classTeacher ? normalizeRoleClassIds(state.roles) : [];
       state.year = year;
       state.school = {
         id: me.school_id,
@@ -2556,7 +2580,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
               teacherId: t?.teacher?.id || null,
               teacherName: t?.teacher ? fullName(t.teacher) : "",
             };
-            const classTeacherClass = state.classTeacherClassId && c.uuid === state.classTeacherClassId;
+            const classTeacherClass = state.classTeacher && state.classTeacherClassIds.includes(c.uuid);
             if (state.headTeacher || classTeacherClass) {
               all.push(item);
               cls.subjects.push(item);
@@ -2614,8 +2638,14 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       for (const cls of state.allClasses) {
         cls.subjects.sort((a, b) => a.subjectName.localeCompare(b.subjectName, "ru") || (a.groupName || "").localeCompare(b.groupName || "", "ru"));
       }
-      if (state.classTeacherClassId && !state.allClasses.some((c) => c.id === state.classTeacherClassId)) {
-        state.classTeacherClassId = null;
+      if (state.classTeacher) {
+        const validClassIds = new Set(state.allClasses.map((c) => c.id));
+        state.classTeacherClassIds = state.classTeacherClassIds.filter((id) => validClassIds.has(id));
+        state.roles = {
+          ...state.roles,
+          classIds: state.classTeacherClassIds,
+          classId: state.classTeacherClassIds[0] || null,
+        };
       }
       state.loading = false;
       state.booted = true;
@@ -2675,7 +2705,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function canViewAllSubgroups(assignment) {
     if (state.headTeacher) return true;
-    if (state.classTeacher && state.classTeacherClassId === assignment?.classId) return true;
+    if (state.classTeacher && state.classTeacherClassIds.includes(assignment?.classId)) return true;
     const cls = (state.allClasses || []).find((c) => c.id === assignment?.classId);
     return !!(cls?.teacherId && cls.teacherId === state.me?.profile_id);
   }
@@ -2938,7 +2968,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <p>Выберите класс и предмет, чтобы открыть журнал</p>
         </div>
         <div class="head-actions">
-          ${state.classTeacher && state.classTeacherClassId ? `<button class="btn" data-act="my-class">${ic("book", 15)} Мой класс</button>` : ""}
+          ${state.classTeacher && state.classTeacherClassIds.length ? `<button class="btn" data-act="my-class">${ic("book", 15)} Мой класс</button>` : ""}
           ${state.headTeacher ? `<button class="btn" data-act="view" data-view="classes">${ic("users", 15)} Все классы (${state.allClasses.length})</button>` : ""}
           <button class="btn" data-act="refresh">${ic("refresh", 15)} Обновить</button>
         </div>
@@ -2999,7 +3029,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function renderNoAssignments() {
     const actions = [
-      state.classTeacher && state.classTeacherClassId ? `<button class="btn primary" data-act="my-class">${ic("book", 15)} Открыть мой класс</button>` : "",
+      state.classTeacher && state.classTeacherClassIds.length ? `<button class="btn primary" data-act="my-class">${ic("book", 15)} Открыть мой класс</button>` : "",
       state.headTeacher ? `<button class="btn primary" data-act="view" data-view="students">${ic("users", 15)} Открыть учеников</button>` : "",
     ].filter(Boolean).join("");
     return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Пока нет классов</h3><p class="muted" style="margin:0">В этом учебном году вам не назначены предметы.</p>${actions ? `<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">${actions}</div>` : ""}</div>`;
@@ -3045,17 +3075,44 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function renderSubjectsView(mode = "classes") {
     const mine = mode === "my-class";
-    const cls = state.allClasses.find((x) => x.id === (mine ? state.classTeacherClassId : state.subjectClassId));
+    if (mine) {
+      const classes = state.allClasses.filter((x) => state.classTeacherClassIds.includes(x.id));
+      if (!classes.length) {
+        return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Класс не выбран</h3><p class="muted" style="margin:0">Выберите один или несколько классов в настройках роли.</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="dashboard">Обзор</button></div></div>`;
+      }
+      const cls = classes.length === 1
+        ? classes[0]
+        : classes.find((x) => x.id === state.subjectClassId) || classes[0];
+      const subjects = cls.subjects || [];
+      return `
+        <div class="page-head">
+          <div class="grow">
+            <button class="btn sm" data-act="view" data-view="dashboard" style="margin-bottom:8px">← Обзор</button>
+            <h2>Мой класс</h2>
+            <p>${esc(cls.label)} · ${subjects.length} ${plural(subjects.length, "журнал", "журнала", "журналов")} · ${cls.amount || 0} ${plural(cls.amount || 0, "ученик", "ученика", "учеников")}. Доступ классного руководителя ко всем предметам класса.</p>
+          </div>
+          ${classes.length > 1 ? `<div class="head-actions">
+            <select class="select" data-act="my-class-select" title="Выберите класс под руководством" aria-label="Класс под руководством">
+              ${classes.map((c) => `<option value="${esc(c.id)}" ${c.id === cls.id ? "selected" : ""}>${esc(c.label)}</option>`).join("")}
+            </select>
+          </div>` : ""}
+        </div>
+        ${subjects.length
+          ? `<div class="cards">${subjects.map(subjectCard).join("")}</div>`
+          : `<div class="empty"><div class="big">${ic("book", 42)}</div><h3 style="margin:0 0 4px">Нет предметов</h3><p class="muted" style="margin:0">Для этого класса не найдены учебные предметы.</p></div>`}
+      `;
+    }
+    const cls = state.allClasses.find((x) => x.id === state.subjectClassId);
     if (!cls) {
-      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Класс не выбран</h3><p class="muted" style="margin:0">${mine ? "Выберите класс в настройках роли." : "Вернитесь к списку классов."}</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="${mine ? "dashboard" : "classes"}">${mine ? "Обзор" : "Все классы"}</button></div></div>`;
+      return `<div class="empty"><div class="big">${ic("users", 42)}</div><h3 style="margin:0 0 4px">Класс не выбран</h3><p class="muted" style="margin:0">Вернитесь к списку классов.</p><div style="margin-top:12px"><button class="btn" data-act="view" data-view="classes">Все классы</button></div></div>`;
     }
     const subjects = cls.subjects || [];
     return `
       <div class="page-head">
         <div class="grow">
-          <button class="btn sm" data-act="view" data-view="${mine ? "dashboard" : "classes"}" style="margin-bottom:8px">← ${mine ? "Обзор" : "Все классы"}</button>
-          <h2>${mine ? "Мой класс" : esc(cls.label)}</h2>
-          <p>${mine ? `${esc(cls.label)} · ` : ""}${subjects.length} ${plural(subjects.length, "журнал", "журнала", "журналов")} · ${cls.amount || 0} ${plural(cls.amount || 0, "ученик", "ученика", "учеников")}. ${mine ? "Доступ классного руководителя ко всем предметам класса." : "Режим завуча: проверяйте предмет и группу перед сохранением."}</p>
+          <button class="btn sm" data-act="view" data-view="classes" style="margin-bottom:8px">← Все классы</button>
+          <h2>${esc(cls.label)}</h2>
+          <p>${subjects.length} ${plural(subjects.length, "журнал", "журнала", "журналов")} · ${cls.amount || 0} ${plural(cls.amount || 0, "ученик", "ученика", "учеников")}. Режим завуча: проверяйте предмет и группу перед сохранением.</p>
         </div>
       </div>
       ${subjects.length
@@ -4868,9 +4925,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     const splitLayout = !!state.mobile;
     const keyboardClass = state.keyTarget ? " keyboard" : "";
     const statsHead = `
-              <th title="Пропуски">Проп.</th>
-              <th title="Количество отметок">Отм.</th>
-              <th title="Средний балл">Средн.</th>`;
+              <th class="stat-col" title="Пропуски">Проп.</th>
+              <th class="stat-col" title="Количество отметок">Отм.</th>
+              <th class="stat-col" title="Средний балл">Средн.</th>`;
     const lessonHeads = lessons.map((l, ci) => `
                 <th class="lesson ${isWeekend(l.start_ts) ? "weekend" : ""} ${state.hotCol === ci ? "col-hot" : ""}" data-c="${ci}" title="${esc(fmtDate(l.start_ts))} · ${lessonNumberLabel(l.number)}${l.type ? " · " + esc(LESSON_TYPES[l.type] || l.type) : ""}">
                   <div class="d">${fmtDay(l.start_ts)}</div>
@@ -5719,7 +5776,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   async function loadAdminSubjects(classId) {
     if (!state.rolesUnlocked) return;
-    const id = classId || state.adminClassId || state.classTeacherClassId || state.allClasses[0]?.id;
+    const id = classId || state.adminClassId || state.classTeacherClassIds[0] || state.allClasses[0]?.id;
     if (!id) {
       state.adminError = "Классы не загружены";
       renderMain();
@@ -6110,7 +6167,7 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
   function renderAdminSubgroups() {
     const classes = state.allClasses || [];
-    const classId = state.adminClassId || state.classTeacherClassId || classes[0]?.id || "";
+    const classId = state.adminClassId || state.classTeacherClassIds[0] || classes[0]?.id || "";
     const def = adminSubjectDef();
     const loading = state.adminLoading;
     const subjects = state.adminSubjects || [];
@@ -6371,7 +6428,8 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         </div>
         ${hasLocalPassword ? `<div style="margin-top:10px"><button class="btn danger" data-act="role-password-reset">Забыли пароль? Сбросить локальные роли</button></div>` : ""}`;
     } else {
-      const selectedClass = state.allClasses.find((c) => c.id === roles.classId);
+      const selectedClassIds = normalizeRoleClassIds(roles);
+      const selectedClassLabels = state.allClasses.filter((c) => selectedClassIds.includes(c.id)).map((c) => c.label);
       body = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0 8px;flex-wrap:wrap">
           <span class="pill ok">Админ-панель разблокирована</span>
@@ -6384,14 +6442,16 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
           <button class="toggle ${roles.teacher ? "on" : ""}" data-act="role-toggle" data-role="teacher" aria-label="Учитель-предметник"></button>
         </div>
         <div class="switch">
-          <div class="txt"><b>Классный руководитель</b><span>Все предметы выбранного класса в пункте «Мой класс»</span></div>
+          <div class="txt"><b>Классный руководитель</b><span>Все предметы выбранных классов в пункте «Мой класс»</span></div>
           <button class="toggle ${roles.classTeacher ? "on" : ""}" data-act="role-toggle" data-role="classTeacher" aria-label="Классный руководитель"></button>
         </div>
-        ${roles.classTeacher ? `<div class="switch">
-          <div class="txt"><b>Класс</b><span>${selectedClass ? esc(selectedClass.label) : "Класс не выбран"}</span></div>
-          <select class="select" data-act="role-class" style="width:160px">
-            ${state.allClasses.map((c) => `<option value="${esc(c.id)}" ${c.id === roles.classId ? "selected" : ""}>${esc(c.label)}</option>`).join("") || `<option value="">Нет классов</option>`}
-          </select>
+        ${roles.classTeacher ? `<div class="switch" style="align-items:flex-start">
+          <div class="txt"><b>Классы под руководством</b><span>${selectedClassLabels.length ? `Выбрано: ${selectedClassLabels.length} · ${esc(selectedClassLabels.join(", "))}` : "Выберите один или несколько классов"}</span></div>
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;min-width:190px;max-width:280px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)">
+            ${state.allClasses.length
+              ? state.allClasses.map((c) => `<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;line-height:1.3"><input type="checkbox" data-act="role-class" data-class="${esc(c.id)}" ${selectedClassIds.includes(c.id) ? "checked" : ""} style="accent-color:var(--primary);width:15px;height:15px;flex:none;margin:0"><span>${esc(c.label)}</span></label>`).join("")
+              : `<span class="muted">Нет классов</span>`}
+          </div>
         </div>` : ""}
         <div class="switch">
           <div class="txt"><b>Завуч</b><span>Все классы школы и раздел «Ученики»</span></div>
@@ -6414,188 +6474,10 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       </div>`;
   }
 
-  /* ------------------------------------------------------------------ */
-  /* Проверка обновлений                                                */
-  /* ------------------------------------------------------------------ */
-
-  function versionParts(value) {
-    return String(value || "")
-      .replace(/^v/i, "")
-      .split(/[.\-+]/)
-      .map((part) => parseInt(part, 10))
-      .map((part) => (Number.isFinite(part) ? part : 0));
-  }
-
-  function isNewerVersion(latest, current) {
-    const a = versionParts(latest);
-    const b = versionParts(current);
-    const len = Math.max(a.length, b.length);
-    for (let i = 0; i < len; i++) {
-      const x = a[i] || 0;
-      const y = b[i] || 0;
-      if (x !== y) return x > y;
-    }
-    return false;
-  }
-
-  function updateAvailable() {
-    return !!(state.update?.latest && isNewerVersion(state.update.latest, APP_VERSION));
-  }
-
-  function safeReleaseUrl(value) {
-    try {
-      const url = new URL(String(value || ""));
-      return url.protocol === "https:" ? url.href : "";
-    } catch {
-      return "";
-    }
-  }
-
-  function settingsInputActive() {
-    const active = shadow?.activeElement;
-    return !!(active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
-  }
-
-  async function readUpdateCache() {
-    if (typeof chrome === "undefined" || !chrome.storage?.local) return null;
-    try {
-      const data = await chrome.storage.local.get(UPDATE_KEY);
-      const cache = data?.[UPDATE_KEY];
-      return cache && typeof cache === "object" ? cache : null;
-    } catch {
-      return null;
-    }
-  }
-
-  async function writeUpdateCache(cache) {
-    if (typeof chrome === "undefined" || !chrome.storage?.local) return;
-    try {
-      await chrome.storage.local.set({ [UPDATE_KEY]: cache });
-    } catch {}
-  }
-
-  function renderUpdateBanner() {
-    const u = state.update;
-    if (!u || !isNewerVersion(u.latest, APP_VERSION)) return "";
-    if (u.dismissedVersion && u.dismissedVersion === u.latest) return "";
-    // Не сдвигаем таблицу журнала и план: там остаётся только значок в шапке.
-    if (state.view === "settings" || state.view === "journal" || state.view === "plan") return "";
-    const href = safeReleaseUrl(u.zipUrl) || safeReleaseUrl(u.url) || `https://github.com/${UPDATE_REPO}/releases/latest`;
-    return `<div class="update-banner" role="status">
-      <span class="update-ic">${ic("download", 16)}</span>
-      <div class="grow"><b>Доступна версия ${esc(u.latest)}</b><span> · у вас ${esc(APP_VERSION)}</span></div>
-      <a class="btn sm primary" href="${esc(href)}" target="_blank" rel="noopener">${ic("download", 14)} Скачать</a>
-      <button class="icon-btn" data-act="dismiss-update" title="Скрыть баннер до следующей версии">${ic("close", 15)}</button>
-    </div>`;
-  }
-
-  async function dismissUpdate() {
-    if (!state.update) return;
-    state.update = { ...state.update, dismissedVersion: state.update.latest };
-    await writeUpdateCache(state.update);
-    renderMain();
-  }
-
-  async function checkForUpdates(force = false) {
-    if (MOBILE_SHELL || state.updateChecking) return;
-    const cached = await readUpdateCache();
-    if (cached) state.update = cached;
-    const fresh = cached?.checkedAt && Date.now() - cached.checkedAt < UPDATE_INTERVAL;
-    if (!force && fresh) {
-      state.updateError = null;
-      if (state.open) {
-        renderTopbar();
-        const typing = state.view === "settings" && settingsInputActive();
-        if (state.view !== "journal" && state.view !== "plan" && !typing) renderMain();
-      }
-      return;
-    }
-
-    state.updateChecking = true;
-    state.updateError = null;
-    if (state.open && state.view === "settings" && force) renderMain();
-
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), UPDATE_TIMEOUT);
-      let res;
-      try {
-        res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
-          headers: { Accept: "application/vnd.github+json" },
-          signal: controller.signal,
-          cache: "no-store",
-          referrerPolicy: "no-referrer",
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-      if (!res.ok) throw new Error(`GitHub ответил ${res.status}`);
-      const data = await res.json();
-      const latest = String(data.tag_name || "").replace(/^v/i, "").trim();
-      if (!latest) throw new Error("не удалось определить версию");
-      const zipName = `ESPlus-${latest}.zip`;
-      const asset = Array.isArray(data.assets) ? data.assets.find((a) => String(a.name || "") === zipName) : null;
-      const next = {
-        checkedAt: Date.now(),
-        latest,
-        url: data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
-        zipUrl: asset?.browser_download_url || "",
-        name: String(data.name || "").trim(),
-        dismissedVersion: cached?.latest === latest ? cached.dismissedVersion || "" : "",
-      };
-      state.update = next;
-      await writeUpdateCache(next);
-      if (state.open && isNewerVersion(latest, APP_VERSION)) {
-        toast(`Доступна версия ${latest}. Скачать можно в настройках.`, "ok");
-      }
-    } catch (e) {
-      state.updateError = e?.name === "AbortError" ? "превышено время ожидания" : e?.message || "ошибка сети";
-    } finally {
-      state.updateChecking = false;
-      if (state.open) {
-        renderTopbar();
-        const typing = state.view === "settings" && settingsInputActive();
-        if (state.view !== "journal" && state.view !== "plan" && !typing) renderMain();
-      }
-    }
-  }
-
-  async function initUpdateCheck() {
-    if (MOBILE_SHELL) return;
-    const cached = await readUpdateCache();
-    if (cached) state.update = cached;
-    setTimeout(() => checkForUpdates(false), 1800);
-  }
-
   function renderSettingsView() {
     const me = state.me;
     const exp = tokenExpiry();
     const tab = state.settingsTab === "admin" ? "admin" : "main";
-    const upd = state.update;
-    const updNewer = updateAvailable();
-    const updChecked = upd?.checkedAt
-      ? new Date(upd.checkedAt).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
-      : "";
-    const updStatus = state.updateChecking
-      ? "Проверяем GitHub…"
-      : state.updateError
-        ? `Не удалось проверить: ${state.updateError}`
-        : updNewer
-          ? "Скачайте ZIP и обновите расширение вручную."
-          : updChecked
-            ? `Обновлений нет · проверено ${updChecked}`
-            : "Проверка ещё не выполнялась";
-    const updDownload = safeReleaseUrl(upd?.zipUrl) || safeReleaseUrl(upd?.url) || `https://github.com/${UPDATE_REPO}/releases/latest`;
-    const updTone = state.updateChecking ? "" : updNewer || state.updateError ? "warn" : updChecked ? "ok" : "";
-    const updPill = state.updateChecking
-      ? "проверяем"
-      : updNewer
-        ? "есть обновление"
-        : state.updateError
-          ? "ошибка"
-          : updChecked
-            ? "актуально"
-            : "не проверено";
     return `
       <div class="page-head">
         <div class="grow"><h2>Настройки</h2><p>Внешний вид, безопасность и журнал действий</p></div>
@@ -6664,15 +6546,13 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
 
         ${MOBILE_SHELL ? "" : `<div class="panel" id="updates-panel">
           <h3>Обновления</h3>
-          <p class="sub">Установлена версия ${esc(APP_VERSION)}. Проверка выполняется не чаще раза в сутки.</p>
+          <p class="sub">Установлена версия ${esc(APP_VERSION)}. Расширение устанавливается и обновляется через Chrome Web Store.</p>
           <div class="switch">
-            <div class="txt"><b>${updNewer ? `Доступна версия ${esc(upd.latest)}` : "Версия расширения"}</b><span>${esc(updStatus)}</span></div>
-            <span class="pill ${updTone}">${updPill}</span>
+            <div class="txt"><b>Chrome Web Store</b><span>Автоматические обновления приходят из магазина Chrome</span></div>
+            <span class="pill ok">${esc(APP_VERSION)}</span>
           </div>
           <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-            <button class="btn" data-act="check-updates" ${state.updateChecking ? "disabled" : ""}>${ic("refresh", 14)} ${state.updateChecking ? "Проверяем…" : "Проверить обновления"}</button>
-            ${updNewer && upd ? `<a class="btn primary" href="${esc(updDownload)}" target="_blank" rel="noopener">${ic("download", 14)} Скачать ${esc(upd.latest)}</a>` : ""}
-            <a class="btn" href="https://github.com/${UPDATE_REPO}/releases" target="_blank" rel="noopener">${ic("file", 14)} Все релизы</a>
+            <a class="btn primary" href="${STORE_URL}" target="_blank" rel="noopener">${ic("download", 14)} Открыть в Chrome Web Store</a>
           </div>
         </div>`}
 
@@ -7058,17 +6938,6 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         setNav(false);
         setView("settings");
         break;
-      case "update":
-        state.settingsTab = "main";
-        setView("settings");
-        setTimeout(() => shadow.getElementById("updates-panel")?.scrollIntoView({ block: "center", behavior: "smooth" }), 60);
-        break;
-      case "check-updates":
-        checkForUpdates(true);
-        break;
-      case "dismiss-update":
-        dismissUpdate();
-        break;
       case "settings-tab":
         state.settingsTab = el.dataset.tab === "admin" ? "admin" : "main";
         renderMain();
@@ -7090,14 +6959,20 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         state.subjectClassId = el.dataset.class;
         setView("subjects");
         break;
-      case "my-class":
-        if (!state.classTeacherClassId) {
-          toast("Сначала выберите класс в настройках роли", "err");
+      case "my-class": {
+        const classIds = state.classTeacherClassIds.filter((id) => state.allClasses.some((c) => c.id === id));
+        if (!classIds.length) {
+          toast("Сначала выберите один или несколько классов в настройках роли", "err");
           break;
         }
-        state.subjectClassId = state.classTeacherClassId;
+        if (classIds.length === 1) {
+          state.subjectClassId = classIds[0];
+        } else if (!classIds.includes(state.subjectClassId)) {
+          state.subjectClassId = classIds[0];
+        }
         setView("my-class");
         break;
+      }
       case "role-password-set":
         runRoleTask(() => setRolePassword(shadow.getElementById("role-pass-new")?.value || "", shadow.getElementById("role-pass-repeat")?.value || ""));
         break;
@@ -7118,7 +6993,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
         const role = el.dataset.role;
         if (!state.rolesUnlocked || !["teacher", "classTeacher", "headTeacher"].includes(role)) break;
         const next = { ...effectiveLocalRoles(), [role]: !effectiveLocalRoles()[role] };
-        if (role === "classTeacher" && next.classTeacher && !next.classId) next.classId = defaultClassTeacherClassId();
+        if (role === "classTeacher" && next.classTeacher && !normalizeRoleClassIds(next).length) {
+          next.classIds = defaultClassTeacherClassIds();
+        }
         runRoleTask(() => saveLocalRoles(next));
         break;
       }
@@ -7509,7 +7386,17 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
       if (m?.student && m.tab === "perf") loadStudentPerformance(m, el.value);
     }
     if (el.dataset.act === "role-class" && state.rolesUnlocked) {
-      runRoleTask(() => saveLocalRoles({ classId: el.value, classTeacher: true }));
+      const classIds = $$('[data-act="role-class"]', shadow)
+        .filter((input) => input.checked)
+        .map((input) => input.dataset.class)
+        .filter(Boolean);
+      runRoleTask(() => saveLocalRoles({ classIds, classTeacher: true }));
+    }
+    if (el.dataset.act === "my-class-select") {
+      if (state.classTeacherClassIds.includes(el.value)) {
+        state.subjectClassId = el.value;
+        if (state.view === "my-class") renderMain();
+      }
     }
     if (el.dataset.act === "students-size") {
       state.studentsSize = el.value === "all" ? "all" : Number(el.value) || 10;
@@ -9090,7 +8977,9 @@ textarea.inp { height: auto; padding: 9px 10px; resize: vertical; line-height: 1
     hookEvents();
     void cleanupDrafts();
     syncAutoUiScale(false);
-    initUpdateCheck();
+    try {
+      if (typeof chrome !== "undefined" && chrome.storage?.local) await chrome.storage.local.remove("esplus.update.v1");
+    } catch {}
     const fab = shadow.querySelector("#fab");
     if (fab) fab.classList.toggle("live", !!token());
   }
